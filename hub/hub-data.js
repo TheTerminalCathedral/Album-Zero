@@ -47,8 +47,8 @@ window.CATHEDRAL_HUB = {
     },
     software: {
       intro: {
-        canon: "draft", // Stage 3G: HUMAN recommended wording (one project record)
-        text: "Software records requested.\nOne project record is available for inspection.\nSelect a record to proceed."
+        canon: "draft", // Stage 3L: two project records
+        text: "Software records requested.\nTwo project records are available for inspection.\nSelect a record to proceed."
       }
     },
     mechanical: {
