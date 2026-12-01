@@ -26,6 +26,7 @@ import {
   evaluateNextMilestone,
   getAlertBadgeForMilestones,
 } from "./narrative.js";
+import { evaluateProgressionDeadlock, formatHumanErrorCrashText } from "./deadlock.js";
 
 export async function loadWasmCore() {
   // Test hook allowing automated E2E verification of real WASM init failure handling
@@ -66,6 +67,7 @@ class BreachToolApp {
     this.bootSkipQueued = false;
     this.bootTimers = [];
     this.endingTimers = [];
+    this.crashTimers = [];
     this.registrarTimer = null;
     this.glitchTimer = null;
 
@@ -75,8 +77,10 @@ class BreachToolApp {
     this.completedAt = null;
     this.milestones = { ...DEFAULT_MILESTONES };
     this.endingShownForRun = false;
+    this.crashTriggeredForRun = false;
     this.hasExistingSave = false;
     this.justEjected = false;
+    this.justCrashed = false;
 
     this.heldDir = null;
     this.repeatTimer = 0;
@@ -105,6 +109,8 @@ class BreachToolApp {
 
       screenMenu: document.getElementById("screen-menu"),
       menuTerminatedBanner: document.getElementById("menu-terminated-banner"),
+      menuTerminatedTitle: document.getElementById("menu-terminated-title"),
+      menuTerminatedText: document.getElementById("menu-terminated-text"),
       menuSaveSummary: document.getElementById("menu-save-summary"),
       menuNav: document.getElementById("menu-nav"),
       btnMenuStart: document.getElementById("btn-menu-start"),
@@ -157,6 +163,10 @@ class BreachToolApp {
       endingTranscript: document.getElementById("ending-transcript"),
       endingActions: document.getElementById("ending-actions"),
       btnEndingSkip: document.getElementById("btn-ending-skip"),
+
+      crashCard: document.getElementById("crash-card"),
+      crashOutput: document.getElementById("crash-output"),
+      btnCrashReturn: document.getElementById("btn-crash-return"),
     };
   }
 
@@ -290,13 +300,15 @@ class BreachToolApp {
   // =========================================================================
   // MAIN MENU
   // =========================================================================
-  _showMainMenu({ fromEjection = false } = {}) {
+  _showMainMenu({ fromEjection = false, fromCrash = false } = {}) {
     this._clearBootTimers();
+    this._clearCrashTimers();
     this._closeAllModals();
     this.screen = "menu";
     this.paused = true;
     this.heldDir = null;
     this.justEjected = Boolean(fromEjection);
+    this.justCrashed = Boolean(fromCrash);
 
     this.el.screenBoot.hidden = true;
     this.el.appShell.hidden = true;
@@ -321,7 +333,19 @@ class BreachToolApp {
 
     this.el.btnMenuStart.textContent = hasProgress ? "CONTINUE INTRUSION" : "START INTRUSION";
     this.el.btnMenuNew.hidden = !hasProgress;
-    this.el.menuTerminatedBanner.hidden = !this.justEjected && !completed;
+
+    const showRegistrarBanner = this.justEjected || completed;
+    const showCrashBanner = !showRegistrarBanner && this.justCrashed;
+    this.el.menuTerminatedBanner.hidden = !showRegistrarBanner && !showCrashBanner;
+    if (showCrashBanner) {
+      this.el.menuTerminatedTitle.textContent = "PROCESS TERMINATED // HUMAN ERROR";
+      this.el.menuTerminatedText.textContent =
+        "Unrecoverable progression state cleared. Start a new intrusion session or exit to the external archive.";
+    } else {
+      this.el.menuTerminatedTitle.textContent = "SESSION TERMINATED BY REGISTRAR";
+      this.el.menuTerminatedText.textContent =
+        "Unauthorized gateway connection closed. You may launch a new session or exit to the external archive.";
+    }
 
     if (hasProgress) {
       this.el.menuSaveSummary.hidden = false;
@@ -336,6 +360,7 @@ class BreachToolApp {
   _enterGameplay() {
     if (!this.wasmReady) return;
     this._closeAllModals();
+    this.justCrashed = false;
     this.screen = "game";
     this.paused = false;
     this.el.screenBoot.hidden = true;
@@ -343,6 +368,7 @@ class BreachToolApp {
     this.el.appShell.hidden = false;
     this.renderer.resize();
     this._syncUI();
+    this._checkProgressionDeadlock();
   }
 
   // =========================================================================
@@ -384,6 +410,7 @@ class BreachToolApp {
 
   _resetGame({ enterGame = false } = {}) {
     this._clearEndingTimers();
+    this._clearCrashTimers();
     this._dismissRegistrarBanner();
     clearSave();
     this.wasm.init_world(DEFAULT_SEED);
@@ -391,8 +418,10 @@ class BreachToolApp {
     this.completedAt = null;
     this.milestones = { ...DEFAULT_MILESTONES };
     this.endingShownForRun = false;
+    this.crashTriggeredForRun = false;
     this.hasExistingSave = false;
     this.justEjected = false;
+    this.justCrashed = false;
     this._closeAllModals();
     this._setLog("[RESET] LOCAL MEMORY WIPED. READY FOR NEW INTRUSION SESSION.");
     if (enterGame || this.screen === "game") {
@@ -521,13 +550,13 @@ class BreachToolApp {
         return;
       }
 
-      // Modal open: Escape closes (except during forced ending before skip/ack)
+      // Modal open: Escape closes (except during forced ending or fatal crash modal)
       if (this.activeModal) {
         if (e.code === "Escape") {
           e.preventDefault();
           if (this.activeModal === "modal-ending") {
             this._skipEndingTranscript();
-          } else {
+          } else if (this.activeModal !== "modal-crash") {
             this._closeAllModals();
           }
         }
@@ -676,6 +705,9 @@ class BreachToolApp {
     // Ending modal buttons
     this.el.btnEndingSkip.addEventListener("click", () => this._skipEndingTranscript());
     document.getElementById("btn-ending-eject").addEventListener("click", () => this._performForcedEjection());
+
+    // Human Error Crash modal button
+    this.el.btnCrashReturn.addEventListener("click", () => this._acknowledgeHumanErrorCrash());
   }
 
   // =========================================================================
@@ -709,6 +741,9 @@ class BreachToolApp {
 
   _closeAllModals() {
     this._clearEndingTimers();
+    this._clearCrashTimers();
+    this.el.canvasWrap.classList.remove("is-crashing");
+    if (this.el.crashCard) this.el.crashCard.classList.remove("is-glitching");
     [
       "modal-upgrades",
       "modal-settings",
@@ -716,6 +751,7 @@ class BreachToolApp {
       "modal-pause",
       "modal-help",
       "modal-ending",
+      "modal-crash",
     ].forEach((id) => {
       const el = document.getElementById(id);
       if (el) el.hidden = true;
@@ -829,6 +865,9 @@ class BreachToolApp {
     this._checkRegistrarEscalation();
     this._save();
     this._syncUI();
+    if (this.wasm.get_state(STATE.PY) === 0) {
+      this._checkProgressionDeadlock();
+    }
   }
 
   doScan() {
@@ -878,10 +917,13 @@ class BreachToolApp {
       this._setLog(`[SAFE DISCONNECT] INSUFFICIENT POWER (${req} E REQUIRED FOR SAFE DISCONNECT).`);
     }
     this._syncUI();
+    if (ev === EVENT.TETHER_RECALL) {
+      this._checkProgressionDeadlock();
+    }
   }
 
   buyUpgrade(uid) {
-    if (!this.wasmReady) return;
+    if (!this.wasmReady || this.crashTriggeredForRun) return;
     const ev = this.wasm.buy_upgrade(uid);
     if (ev === EVENT.UPGRADE_BOUGHT) {
       this.audio.playUpgrade();
@@ -900,6 +942,91 @@ class BreachToolApp {
       this.audio.playBlocked();
     }
     this._syncUI();
+    if (ev === EVENT.UPGRADE_BOUGHT) {
+      this._checkProgressionDeadlock();
+    }
+  }
+
+  // =========================================================================
+  // STAGE 3M: HUMAN ERROR CRASH (IRREVERSIBLE PROGRESSION DEADLOCK)
+  // =========================================================================
+  _clearCrashTimers() {
+    for (const id of this.crashTimers) clearTimeout(id);
+    this.crashTimers = [];
+  }
+
+  _checkProgressionDeadlock() {
+    if (!this.wasmReady || this.crashTriggeredForRun || this.screen !== "game") return false;
+    if (this.activeModal === "modal-ending" || this.activeModal === "modal-crash") return false;
+    const report = evaluateProgressionDeadlock(this.memory);
+    if (!report.deadlocked) return false;
+    this._triggerHumanErrorCrash(report);
+    return true;
+  }
+
+  _triggerHumanErrorCrash(report) {
+    if (this.crashTriggeredForRun) return;
+    this.crashTriggeredForRun = true;
+    this._clearEndingTimers();
+    this._clearCrashTimers();
+    this._dismissRegistrarBanner();
+    this._closeAllModals();
+
+    // Stop normal gameplay and clear the deadlocked run save immediately so a
+    // browser refresh cannot trap the player in a crash loop. User settings stay intact.
+    this.paused = true;
+    this.heldDir = null;
+    this.hasExistingSave = false;
+    clearSave();
+
+    this.audio.playHumanErrorCrash();
+    this.el.crashOutput.textContent = formatHumanErrorCrashText(report);
+    this._setLog("[FATAL] UNRECOVERABLE PROGRESSION STATE DETECTED — PROCESS TERMINATED.");
+
+    const presentCrashModal = () => {
+      this.el.canvasWrap.classList.remove("is-crashing");
+      this._openModal("modal-crash");
+      if (!this.settings.reducedMotion && this.el.crashCard) {
+        this.el.crashCard.classList.remove("is-glitching");
+        void this.el.crashCard.offsetWidth;
+        this.el.crashCard.classList.add("is-glitching");
+        const settleTid = setTimeout(() => {
+          if (this.el.crashCard) this.el.crashCard.classList.remove("is-glitching");
+        }, 380);
+        this.crashTimers.push(settleTid);
+      }
+      if (this.el.btnCrashReturn) this.el.btnCrashReturn.focus();
+    };
+
+    if (this.settings.reducedMotion) {
+      presentCrashModal();
+    } else {
+      if (this.settings.screenShake) {
+        this.renderer.triggerShake(4.5, 0.36);
+      }
+      this.el.canvasWrap.classList.remove("is-crashing");
+      void this.el.canvasWrap.offsetWidth;
+      this.el.canvasWrap.classList.add("is-crashing");
+      this._triggerViewportDisturbance();
+      const tid = setTimeout(presentCrashModal, 400);
+      this.crashTimers.push(tid);
+    }
+  }
+
+  _acknowledgeHumanErrorCrash() {
+    this._clearCrashTimers();
+    this._clearEndingTimers();
+    this._dismissRegistrarBanner();
+    clearSave();
+    this.wasm.init_world(DEFAULT_SEED);
+    this.playTimeSec = 0;
+    this.completedAt = null;
+    this.milestones = { ...DEFAULT_MILESTONES };
+    this.endingShownForRun = false;
+    this.crashTriggeredForRun = false;
+    this.hasExistingSave = false;
+    this.justEjected = false;
+    this._showMainMenu({ fromCrash: true });
   }
 
   // =========================================================================

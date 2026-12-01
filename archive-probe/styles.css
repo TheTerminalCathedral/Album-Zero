@@ -1088,7 +1088,74 @@ input:focus-visible {
   margin-top: 12px;
 }
 
+/* Human Error Crash Modal & Controlled Glitch Effect */
+.crash-card {
+  max-width: 560px;
+  border-color: var(--red);
+}
+
+.crash-card .modal-head h2 {
+  color: #ff8080;
+}
+
+.crash-output {
+  margin: 0;
+  background: #06090e;
+  border: 1px solid rgba(229, 88, 88, 0.55);
+  border-radius: 3px;
+  padding: 12px;
+  font-family: var(--font-mono);
+  font-size: 12px;
+  line-height: 1.55;
+  color: var(--text-strong);
+  max-height: 58dvh;
+  overflow-y: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+
+.crash-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 14px;
+}
+
+.crash-actions .btn-primary {
+  width: 100%;
+}
+
+.canvas-wrap.is-crashing {
+  animation: crash-stutter 0.42s steps(6, end);
+}
+
+.crash-card.is-glitching {
+  animation: crash-card-settle 0.36s steps(4, end);
+}
+
+@keyframes crash-stutter {
+  0%   { transform: translate(0, 0); filter: saturate(1.15); }
+  20%  { transform: translate(-3px, 1px); filter: hue-rotate(-14deg) contrast(1.12); }
+  45%  { transform: translate(3px, -1px); filter: saturate(0.75) contrast(1.15); }
+  70%  { transform: translate(-2px, 0); filter: hue-rotate(10deg); }
+  100% { transform: translate(0, 0); filter: none; }
+}
+
+@keyframes crash-card-settle {
+  0%   { transform: translateX(-2px); opacity: 0.88; }
+  50%  { transform: translateX(2px); opacity: 0.96; }
+  100% { transform: translateX(0); opacity: 1; }
+}
+
 /* Reduced Motion Mode */
+@media (prefers-reduced-motion: reduce) {
+  .canvas-wrap.is-crashing,
+  .crash-card.is-glitching {
+    animation: none !important;
+  }
+}
+
 body.reduced-motion .scanlines,
 body.reduced-motion .glitch-veil {
   display: none !important;
