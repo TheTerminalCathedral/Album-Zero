@@ -1,0 +1,95 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Public Observation Ledger | The Terminal Cathedral</title>
+  <meta name="description" content="Public Observation Ledger for The Terminal Cathedral. Anonymous weekly aggregates with small-count suppression below 5, presented through the DAJ Digital Matter Instrument.">
+  <meta name="theme-color" content="#000000">
+  <link rel="stylesheet" href="../../hub/dm/ledger-v7.css">
+  <noscript>
+    <style>
+      #v7-instrument-stage { display: none !important; }
+      #v7-text-fallback { display: block !important; }
+    </style>
+  </noscript>
+</head>
+<body class="v7-instrument-active">
+
+  <!-- PURE-BLACK IMMERSIVE DIGITAL MATTER INSTRUMENT (ONLY VISIBLE INTERFACE BY DEFAULT) -->
+  <main id="v7-instrument-stage" class="v7-instrument-stage" aria-label="Public Observation Ledger Digital Matter Instrument">
+    <h1 class="sr-only">Public Observation Ledger</h1>
+    <div id="v7-live-region" class="sr-only" aria-live="polite" aria-atomic="true"></div>
+
+    <div id="v7-canvas-host" class="v7-canvas-host">
+      <canvas id="v7-canvas" aria-label="DAJ Digital Matter Observation Ledger Instrument"></canvas>
+      <nav id="v7-semantic-nav" class="v7-semantic-nav" aria-label="Ledger Instrument Channels"></nav>
+    </div>
+
+    <div class="v7-corner-actions">
+      <button id="v7-btn-sensors" class="v7-corner-btn v7-corner-btn--sensor" type="button" aria-pressed="false" hidden>TILT: OFF</button>
+      <button id="v7-btn-text-view" class="v7-corner-btn" type="button" aria-label="Switch to readable text ledger">TEXT VIEW</button>
+      <button id="v7-btn-exit" class="v7-corner-btn" type="button" aria-label="Disconnect and return to ordinary website">RETURN</button>
+    </div>
+  </main>
+
+  <!-- EXPLICIT READABLE TEXT FALLBACK (HIDDEN BY DEFAULT; NEVER DISPLAYED SIMULTANEOUSLY WITH INSTRUMENT) -->
+  <div id="v7-text-fallback" class="v7-text-fallback" hidden aria-label="Readable Text Public Observation Ledger">
+    <div class="v7-text-inner">
+      <div class="v7-text-topbar">
+        <div>
+          <p class="v7-text-kicker">The Terminal Cathedral · DAJ Public Observation Ledger</p>
+          <h1 class="v7-text-title">Readable Text Ledger</h1>
+        </div>
+        <div class="v7-text-controls">
+          <button id="v7-btn-return-instrument" class="v7-text-btn" type="button">Return to Instrument</button>
+          <a id="v7-btn-text-exit" class="v7-text-btn" href="../../">Return to Website</a>
+        </div>
+      </div>
+
+      <div id="v7-text-dynamic">
+        <div class="v7-text-status">
+          JavaScript is disabled or graphics fallback is active. This readable text view summarizes the public observation ledger methodology and grounded archive links.
+        </div>
+      </div>
+
+      <section class="v7-text-section">
+        <h2>08 · How This Works (Methodology and Privacy)</h2>
+        <p>
+          Optional observation is off by default. When a visitor chooses to enable observation, consented clicks are counted using weekly buffering as anonymous weekly aggregate counters. Current-week totals update quietly within ~10 seconds, and completed UTC weeks are archived permanently on GitHub through completed-week publication.
+        </p>
+        <p>
+          Counts represent recorded interactions, not individual visitors. Exact anonymous counts are shown across all 54 allowlisted actions (any earlier historical rows published under the older "&lt;5" rule remain untouched and are never reconstructed). Zero cookies, zero cross-site tracking, zero personal identifiers, and zero private dashboards exist.
+        </p>
+        <p>
+          DAJ Note (Dan): The instrument reads only the public observation ledger. Two dashed sectors in the outer ring remain intentionally unassembled.
+        </p>
+        <div class="v7-text-links">
+          <a href="../../archive-probe/">DAJ Cathedral Breach Tool</a>
+          <a href="../../records/the-terminal-cathedral/">Album One: The Terminal Cathedral</a>
+          <a href="../../privacy/">Privacy and Storage</a>
+          <a href="../../records/">All Archive Records</a>
+          <a href="../../">The Terminal Cathedral Home</a>
+        </div>
+      </section>
+    </div>
+  </div>
+
+  <!-- CRT POWER-ON RETURN OVERLAY -->
+  <div id="v7-crt-overlay" class="v7-crt-overlay" aria-hidden="true">
+    <div id="v7-crt-beam" class="v7-crt-beam"></div>
+  </div>
+
+  <script src="../../analytics.js"></script>
+  <script src="../../hub/ledger.js"></script>
+  <script src="../../hub/dm/presets-v5.js"></script>
+  <script src="../../hub/dm/quality-v5.js"></script>
+  <script src="../../hub/dm/sensors-v5.js"></script>
+  <script src="../../hub/dm/renderer-webgl2-v5.js"></script>
+  <script src="../../hub/dm/renderer-canvas2d-v5.js"></script>
+  <script src="../../hub/dm/crt-gateway-v5.js"></script>
+  <script src="../../hub/dm/ledger-geometry-v7.js"></script>
+  <script src="../../hub/dm/ledger-baker-v7.js"></script>
+  <script src="../../hub/dm/ledger-app-v7.js"></script>
+</body>
+</html>

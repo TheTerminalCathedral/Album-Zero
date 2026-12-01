@@ -2,43 +2,97 @@
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <meta name="theme-color" content="#07090d" />
     <meta name="robots" content="noindex" />
-    <title>Privacy · The Terminal Cathedral</title>
-    <meta name="description" content="The Terminal Cathedral does not collect visitor statistics." />
+    <title>Privacy and Storage · The Terminal Cathedral</title>
+    <meta name="description" content="How optional public aggregate statistics on The Terminal Cathedral work, what browser storage is used, and how to control your choice." />
     <link rel="stylesheet" href="../styles.css" />
     <link rel="stylesheet" href="../hub/hub.css" />
     <style>
       .privacy-page { max-width: 46rem; margin: 0 auto; padding: 2rem 1rem 3rem; line-height: 1.65; color: var(--terminal-text); }
       .privacy-page h1 { margin: 0.2rem 0 1rem; font-size: 1.5rem; color: var(--terminal-text-strong); }
-      .privacy-page p { max-width: 68ch; }
-      .privacy-page a { color: var(--terminal-text-strong); }
+      .privacy-page h2 { margin: 2rem 0 0.5rem; font-size: 0.82rem; letter-spacing: 0.14em; text-transform: uppercase; color: var(--terminal-brass-trace); }
+      .privacy-page p, .privacy-page li { max-width: 68ch; }
+      .privacy-page ul { padding-left: 1.2rem; }
+      .privacy-page li + li { margin-top: 0.35rem; }
+      .privacy-page code { font-size: 0.92em; }
+      .privacy-page a { color: var(--terminal-text-strong); text-underline-offset: 0.2em; }
       .privacy-page a:focus-visible { outline: 2px solid var(--terminal-focus); outline-offset: 3px; }
       .eyebrow { color: var(--terminal-text-soft); font-size: 0.74rem; letter-spacing: 0.14em; text-transform: uppercase; margin: 0; }
+      .status-box { margin: 1.2rem 0; padding: 0.85rem 1rem; border: 1px solid var(--terminal-panel-edge); border-left: 3px solid var(--terminal-brass-trace); background: rgba(13, 18, 24, 0.72); }
     </style>
   </head>
-  <!-- Stage 3E release notice (statistics switched off). The full notice for the future aggregate statistics (Stage 3D)
-       is kept outside the website repository and has to replace this page before statistics are ever switched on.
-       This page loads no script. -->
+  <!-- Stage 3N (Architecture B1): truthful privacy and public-ledger notice. This page loads no analytics script. -->
   <body class="is-terminal-active hub">
     <main class="privacy-page">
-      <p class="eyebrow">The Terminal Cathedral · Privacy</p>
+      <p class="eyebrow">The Terminal Cathedral · Privacy and Storage</p>
       <h1>What gets recorded?</h1>
 
-      <p>Right now, nothing. Visitor statistics on this website are switched off. The site does not count page views,
-        clicks or how long you stay, creates no visitor identifier, sets no cookies and stores nothing in your browser.</p>
+      <div class="status-box">
+        <p style="margin: 0;"><strong>Current release status:</strong> Optional visitor statistics are currently switched off in production. While switched off, no statistics requests are sent, no consent panel is shown, and no statistics consent key is written to your browser.</p>
+      </div>
 
-      <p>The website is hosted on GitHub Pages. As with any website, the hosting service receives the technical
-        information your browser sends to load the pages, such as your IP address. GitHub's privacy statement describes
-        how GitHub handles it.</p>
+      <p>This website is a personal project created and operated by Dan Almer Jensen. Our guiding principle is simple: <strong>we count what interests people; we don't keep track of people.</strong> There is no private analytics dashboard. What we count is published openly in the <a href="../records/observation-ledger/">Public Observation Ledger</a>, which anyone can read without consenting to statistics.</p>
 
-      <p>Links to other websites (for example GitHub, DistroKid, Suno, LinkedIn, Reddit, Google Drive or ChatGPT) take you
-        to those services, which have their own privacy policies.</p>
+      <h2>What is collected (only if optional statistics are enabled and you choose YES)</h2>
+      <p>If optional statistics are enabled and you explicitly choose <strong>YES · ALLOW STATS</strong> in the Registrar Observation Protocol, the website counts aggregate totals for <strong>intentional, user-initiated actions only</strong>:</p>
+      <ul>
+        <li>Selecting a homepage section or deliberately opening a project or archive record (Electronics, AI, Software, Mechanical, Music, The Lab, The Human, and their entries such as AI Madpakken, Theme Park World, Sandwich Studio, and Case Study 001).</li>
+        <li>Selected content actions: opening or downloading the Building Sandwich Studio PDF, deliberately starting audio playback or downloading the site's audio briefings, and entering the original Registrar Console or the <code>DAJ_CATHEDRAL_BREACH_TOOL</code> game entry point.</li>
+        <li>Selected outbound links: project repositories on GitHub, music links, and creator profile or contact links (GitHub, LinkedIn, Reddit). These are aggregate interest signals, not confirmed employers, customers, or unique individuals.</li>
+        <li>Deliberate entry and outbound link clicks inside the original Registrar Console.</li>
+        <li><strong>Broad discovery-source observation (separate from interest totals):</strong> Alongside the first qualifying consented action on a page, the site may record one broad discovery category derived only from the referring website's domain name (search engine, GitHub, social platform, other external website, or unknown). Missing, withheld, or ambiguous referrers are recorded as unknown rather than claimed as direct visits, and discovery counts are incomplete because browsers and apps frequently suppress referrer headers.</li>
+      </ul>
 
-      <p>If optional statistics are ever switched on, you will be asked first, and this page will describe exactly what
-        they record.</p>
+      <h2>What is never collected</h2>
+      <p>The website does not use Google Analytics, advertising trackers, Cloudflare, or third-party analytics SDKs. Even if you choose YES, our observation system never collects or stores:</p>
+      <ul>
+        <li>Automatic page-view counters, arrival counters, or anything triggered merely by loading a page.</li>
+        <li>JavaScript error telemetry, automatic dialogue progression metrics, or routing-error telemetry.</li>
+        <li>Visitor IDs, session IDs, HTTP cookies, or personal visitor profiles.</li>
+        <li>Individual click histories, in-browser event logs, or cross-page visit journeys.</li>
+        <li>Time-on-site, session duration, scroll depth, mouse movement, or keystrokes.</li>
+        <li>Device or browser analytics, screen size, or browser fingerprints.</li>
+        <li>IP addresses in our observation ledger, or country, city, or GPS location.</li>
+        <li>Full URLs, query parameters (such as <code>utm_*</code> or click IDs), or search terms.</li>
+        <li>Gameplay movement, in-game decisions, or game saves inside <code>DAJ_CATHEDRAL_BREACH_TOOL</code>.</li>
+      </ul>
 
-      <p><a href="../">Back to the terminal</a></p>
+      <h2>Browser storage used on this website</h2>
+      <p>This website sets <strong>no HTTP cookies</strong>. It uses browser <code>localStorage</code> only in two narrow cases:</p>
+      <ul>
+        <li><strong>Versioned consent preference (only when optional statistics are enabled and you click YES or NO):</strong> stored under <code>tc_observation_v3</code> with the value <code>granted</code> or <code>denied</code>. It contains no identifier or timestamp, and is never written before you make a choice. Any older <code>tc_observation</code> or <code>tc_observation_v2</code> keys from earlier private-dashboard drafts are ignored and never activate public-ledger statistics.</li>
+        <li><strong>Game saves and settings (only if you open <code>/archive-probe/</code>):</strong> <code>DAJ_CATHEDRAL_BREACH_TOOL</code> stores your local game progress (<code>tc_archive_probe_save_v1</code>) and audio/accessibility preferences (<code>tc_daj_breach_settings_v1</code>, <code>tc_archive_probe_muted_v1</code>) strictly inside your browser so your progress is not lost. That data never leaves your device.</li>
+      </ul>
+      <p>If your browser blocks <code>localStorage</code>, the website still works normally and statistics remain off unless you explicitly opt in for the current page only.</p>
+
+      <h2>How observations are temporarily buffered and published publicly</h2>
+      <p>When optional statistics are enabled and you have chosen YES, each counted action sends one tiny JSON payload containing only a schema version and an allowlisted metric code, for example <code>{"v":2,"m":"area_software"}</code>. It is sent using a cookie-less <code>fetch</code> request (<code>credentials: "omit"</code>, <code>referrerPolicy: "no-referrer"</code>).</p>
+      <ul>
+        <li><strong>Temporary live buffer (Google Apps Script, no Google Sheets):</strong> The tiny payload is received by a standalone Google Apps Script deployed on <code>script.google.com</code>. It validates the metric code and increments a temporary weekly aggregate counter inside Apps Script's internal <code>PropertiesService</code> store (grouped by Monday-start UTC week). Public exact counts for the current week are also served from a 5-second cache so the Public Observation Ledger can update quietly within ~10 seconds. No Google Sheet is used, and no raw events, daily breakdowns, or IP addresses are stored by our script. To deliver the HTTP request, Google's infrastructure necessarily processes standard network metadata such as your IP address in transit and maintains standard Apps Script execution metadata under Google's privacy policy.</li>
+        <li><strong>Permanent weekly archive (GitHub):</strong> On a scheduled <strong>weekly</strong> basis (Mondays at 00:15 UTC), a GitHub Actions workflow in the public repository <code>TheTerminalCathedral/observation-ledger</code> freezes and pulls completed UTC weeks as indivisible weekly batches, commits exact anonymous interaction totals to the public <code>ledger-v2.json</code> (while preserving any earlier historical <code>&lt;5</code> rows unchanged), and then instructs the temporary Apps Script buffer to delete the acknowledged weekly batch.</li>
+        <li><strong>Website hosting (GitHub Pages):</strong> This website and the <a href="../records/observation-ledger/">Public Observation Ledger</a> are hosted on GitHub Pages. As with any website, GitHub's servers receive standard technical request data from your browser to deliver the pages, including your IP address.</li>
+        <li><strong>External links:</strong> Following links to external services (such as GitHub, LinkedIn, DistroKid, Suno, Reddit, Google Drive, or ChatGPT) takes you to those services under their own privacy policies.</li>
+      </ul>
+
+      <h2>Retention, Git history, and limitations</h2>
+      <p>Temporary un-flushed aggregate counts in Google Apps Script are deleted automatically after GitHub confirms persistence. The live published file <code>ledger-v2.json</code> keeps a rolling <strong>24-month (UTC)</strong> window of weekly aggregate statistics and prunes older weeks automatically.</p>
+      <p><strong>Important note on public Git history:</strong> Because the published ledger is stored in a public Git repository, removing older weeks from the current <code>ledger-v2.json</code> file does not erase previously published Git commits or external copies that others may have archived. Weekly batching and small-count suppression (<code>&lt;5</code>) are therefore applied directly to the published JSON before commit.</p>
+      <p>Counts represent recorded actions, not unique visitors. Because we do not use visitor IDs or IP tracking, automated or repeated clicks below our global rate cap cannot be perfectly filtered, and anonymous aggregate totals are privacy-minimized rather than a guarantee of absolute anonymity.</p>
+
+      <h2>Changing or withdrawing your choice</h2>
+      <p>When optional statistics are active, you can reopen the consent panel at any time by clicking <strong>OBSERVATION PREFERENCES</strong> in the page footer. Choosing <strong>NO · THANKS</strong> stops all further statistics requests immediately. Changing your consent choice is never counted as a content-interest metric.</p>
+      <p>Because no visitor identifier is created or stored, withdrawing consent cannot remove counts that were already aggregated into the temporary buffer or previously published weekly totals.</p>
+
+      <h2>About the Ledger interface</h2>
+      <p>The <a href="../records/observation-ledger/">Public Observation Ledger</a> is presented as an unregistered observation interface within the fictional universe of The Terminal Cathedral. The visual interface, pixel reconstruction effects, omitted fragments, and system status labels are fictional presentation. The published statistics, collection methodology, and privacy safeguards described on this page are real. No security systems have been bypassed, no private dashboard exists, and no additional visitor data is accessed.</p>
+
+      <h2>Contact</h2>
+      <p>For questions about privacy or browser storage on this website, you can contact Dan Almer Jensen via his public profile on <a href="https://www.linkedin.com/in/dan-almer-jensen-919b9217a/" target="_blank" rel="noopener noreferrer">LinkedIn</a>.</p>
+
+      <p><a href="../records/observation-ledger/">View the Public Observation Ledger</a> · <a href="../">Back to the terminal</a></p>
     </main>
+    <script src="../hub/crt-gateway-v7.js"></script>
   </body>
 </html>

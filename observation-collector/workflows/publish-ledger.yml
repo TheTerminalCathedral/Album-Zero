@@ -1,0 +1,82 @@
+# Ready-to-use GitHub Actions workflow for the dedicated public data repository:
+#   TheTerminalCathedral/observation-ledger
+#
+# Copy to `.github/workflows/publish-ledger.yml` inside `observation-ledger` after
+# HUMAN authorizes repository creation and secret provisioning.
+# Uses ephemeral GITHUB_TOKEN (zero long-lived GitHub PAT).
+# Security & reliability:
+#   - Explicitly checks out authoritative `ref: main` (never publishes from feature branches).
+#   - Stages `ledger-v2.json` BEFORE diffing so a newly created untracked file is never missed.
+#   - Verifies the exact resulting `ledger-v2.json` is persisted on `origin/main` via
+#     `git fetch origin main` + `cmp` against `origin/main:ledger-v2.json` BEFORE `ack` runs.
+#   - Logs print only sanitized batch counts, never unsuppressed metric counts or secrets.
+
+name: Publish Public Observation Ledger
+
+on:
+  schedule:
+    # Weekly publication: scheduled for Mondays at 00:15 UTC (completed UTC weeks only)
+    - cron: "15 0 * * 1"
+  workflow_dispatch: {}
+
+permissions:
+  contents: write
+
+concurrency:
+  group: publish-observation-ledger
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Enforce authoritative main branch
+        if: github.ref != 'refs/heads/main'
+        run: |
+          echo "Refusing to publish from non-main ref: ${GITHUB_REF}"
+          exit 1
+
+      - name: Checkout observation-ledger (authoritative main)
+        uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 1
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+
+      - name: Freeze and export completed-week batches
+        env:
+          OBSERVATION_RELAY_URL: ${{ secrets.OBSERVATION_RELAY_URL }}
+          OBSERVATION_EXPORT_SECRET: ${{ secrets.OBSERVATION_EXPORT_SECRET }}
+        run: |
+          node scripts/publish-ledger.mjs export --ledger ledger-v2.json --ack-file .pending-acks.json
+
+      - name: Commit, push, and verify remote main persistence (ephemeral GITHUB_TOKEN)
+        run: |
+          set -euo pipefail
+          test -f ledger-v2.json
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -- ledger-v2.json
+          if ! git diff --cached --quiet -- ledger-v2.json; then
+            git commit -m "Publish weekly Public Observation Ledger ($(date -u +%Y-%m-%d))"
+            git push origin HEAD:main
+          else
+            echo "No local ledger changes to commit."
+          fi
+          # Demonstrate exact persistence on remote origin/main BEFORE allowing ack
+          git fetch origin main --depth=1
+          git show origin/main:ledger-v2.json > .remote-ledger-verify.json
+          cmp -s ledger-v2.json .remote-ledger-verify.json
+          rm -f .remote-ledger-verify.json
+
+      - name: Acknowledge persisted batches (only after remote main verified)
+        env:
+          OBSERVATION_RELAY_URL: ${{ secrets.OBSERVATION_RELAY_URL }}
+          OBSERVATION_EXPORT_SECRET: ${{ secrets.OBSERVATION_EXPORT_SECRET }}
+        run: |
+          node scripts/publish-ledger.mjs ack --ack-file .pending-acks.json

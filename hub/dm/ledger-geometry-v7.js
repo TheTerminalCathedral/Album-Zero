@@ -1,0 +1,233 @@
+/**
+ * The Terminal Cathedral: Public Observation Ledger V7
+ * Adaptive Physical Geometry Engine (Built directly on Approved V5 Geometry Architecture)
+ *
+ * Maps the 8 canonical Public Observation Ledger channels + Channel Index onto:
+ *   - Desktop Radial Astrolabe (approved V5 circular Cathedral geometry)
+ *   - Smartphone Portrait (compact upper core + large beveled lower control deck)
+ *   - Smartphone Landscape (central core flanked by horizontal mechanical wings)
+ *
+ * Exact geometry-matched hit testing (`hitTestLayout`) ensures decorative material NEVER navigates.
+ */
+(function (root) {
+  "use strict";
+
+  var DEG = Math.PI / 180;
+
+  var PALETTE = {
+    black: "#080D12",
+    steel: "#243746",
+    steelDeep: "#0D161E",
+    steelLight: "#3F5B72",
+    concord: "#83B8D7",
+    concordBright: "#E4F4FF",
+    gold: "#C5A267",
+    goldDim: "#6E5835",
+    goldBright: "#F8E7BE",
+    ember: "#C87832",
+    emberBright: "#F5B36E"
+  };
+
+  // Canonical 8 Ledger channels (exact approved human-readable titles) + auxiliary All Topics view
+  var CHANNEL_VIEWS = [
+    { id: "core", index: 0, code: "01", title: "WEBSITE ACTIVITY", shortTitle: "ACTIVITY", accent: PALETTE.concordBright },
+    { id: "sections", index: 1, code: "02", title: "EXPLORE THE WEBSITE", shortTitle: "EXPLORE", accent: PALETTE.goldBright },
+    { id: "projects", index: 2, code: "03", title: "PROJECTS & RECORDS", shortTitle: "PROJECTS", accent: PALETTE.goldBright },
+    { id: "content", index: 3, code: "04", title: "MUSIC & EXPERIENCES", shortTitle: "MUSIC", fullTitle: "Music & Interactive Experiences", accent: PALETTE.concordBright },
+    { id: "creator", index: 4, code: "05", title: "CREATOR LINKS", shortTitle: "CREATOR", accent: PALETTE.emberBright },
+    { id: "discovery", index: 5, code: "06", title: "HOW PEOPLE FOUND US", shortTitle: "FOUND US", accent: PALETTE.concordBright },
+    { id: "history", index: 6, code: "07", title: "ACTIVITY OVER TIME", shortTitle: "TIMELINE", accent: PALETTE.emberBright },
+    { id: "docs", index: 7, code: "08", title: "HOW THIS WORKS", shortTitle: "HOW IT WORKS", accent: PALETTE.goldBright },
+    { id: "index", index: 8, code: "TOPICS", title: "ALL TOPICS", shortTitle: "ALL TOPICS", auxiliary: true, accent: PALETTE.concordBright }
+  ];
+
+  function getControlsForView(viewIndex) {
+    if (viewIndex === 0) {
+      // 01 WEBSITE ACTIVITY: spacious 4-arc V5 primary layout
+      return [
+        { id: "nav-records", lines: ["PROJECTS", "& RECORDS"], ariaLabel: "Open 03 Projects & Records", action: "channel", targetView: 2, accent: PALETTE.goldBright },
+        { id: "nav-history", lines: ["ACTIVITY", "OVER TIME"], ariaLabel: "Open 07 Activity Over Time", action: "channel", targetView: 6, accent: PALETTE.emberBright },
+        { id: "nav-index", lines: ["ALL", "TOPICS"], ariaLabel: "Open All Topics auxiliary view", action: "channel", targetView: 8, accent: PALETTE.concordBright },
+        { id: "exit-surface", lines: ["RETURN", "TO SITE"], ariaLabel: "Disconnect and return to ordinary website", action: "exit", accent: PALETTE.goldBright, isExit: true }
+      ];
+    }
+    if (viewIndex === 8) {
+      // ALL TOPICS (auxiliary view, not a 9th channel): direct access to topics + Overview / Return
+      return [
+        { id: "ch-sections", lines: ["02", "EXPLORE"], ariaLabel: "Open 02 Explore the Website", action: "channel", targetView: 1, accent: PALETTE.goldBright },
+        { id: "ch-projects", lines: ["03", "PROJECTS"], ariaLabel: "Open 03 Projects & Records", action: "channel", targetView: 2, accent: PALETTE.goldBright },
+        { id: "ch-content", lines: ["04", "MUSIC"], ariaLabel: "Open 04 Music & Interactive Experiences", action: "channel", targetView: 3, accent: PALETTE.concordBright },
+        { id: "ch-creator", lines: ["05", "CREATOR"], ariaLabel: "Open 05 Creator Links", action: "channel", targetView: 4, accent: PALETTE.emberBright },
+        { id: "ch-discovery", lines: ["06", "FOUND US"], ariaLabel: "Open 06 How People Found Us", action: "channel", targetView: 5, accent: PALETTE.concordBright },
+        { id: "ch-docs", lines: ["08", "HOW IT WORKS"], ariaLabel: "Open 08 How This Works", action: "channel", targetView: 7, accent: PALETTE.goldBright },
+        { id: "return-core", lines: ["01", "ACTIVITY"], ariaLabel: "Return to 01 Website Activity", action: "channel", targetView: 0, accent: PALETTE.concordBright },
+        { id: "exit-surface", lines: ["RETURN", "TO SITE"], ariaLabel: "Disconnect and return to ordinary website", action: "exit", accent: PALETTE.emberBright, isExit: true }
+      ];
+    }
+    if (viewIndex === 7) {
+      // 08 HOW THIS WORKS: grounded links + Overview / Return
+      return [
+        { id: "link-breach", lines: ["BREACH", "TOOL"], ariaLabel: "Open related utility DAJ Cathedral Breach Tool", action: "href", href: "../../archive-probe/", accent: PALETTE.emberBright },
+        { id: "link-privacy", lines: ["PRIVACY", "NOTICE"], ariaLabel: "Open Privacy and Storage notice", action: "href", href: "../../privacy/", accent: PALETTE.goldBright },
+        { id: "return-core", lines: ["01", "ACTIVITY"], ariaLabel: "Return to 01 Website Activity", action: "channel", targetView: 0, accent: PALETTE.concordBright },
+        { id: "exit-surface", lines: ["RETURN", "TO SITE"], ariaLabel: "Disconnect and return to ordinary website", action: "exit", accent: PALETTE.goldBright, isExit: true }
+      ];
+    }
+    // Contextual data topics (02..07): Previous / Next Topic + Website Activity + Return to Site
+    var prevIdx = viewIndex === 1 ? 7 : viewIndex - 1;
+    var nextIdx = viewIndex === 7 ? 1 : viewIndex + 1;
+    return [
+      { id: "nav-prev", lines: ["PREV", CHANNEL_VIEWS[prevIdx].shortTitle], ariaLabel: "Previous topic: " + CHANNEL_VIEWS[prevIdx].title, action: "channel", targetView: prevIdx, accent: PALETTE.goldBright },
+      { id: "nav-next", lines: ["NEXT", CHANNEL_VIEWS[nextIdx].shortTitle], ariaLabel: "Next topic: " + CHANNEL_VIEWS[nextIdx].title, action: "channel", targetView: nextIdx, accent: PALETTE.emberBright },
+      { id: "return-core", lines: ["01", "ACTIVITY"], ariaLabel: "Return to 01 Website Activity", action: "channel", targetView: 0, accent: PALETTE.concordBright },
+      { id: "exit-surface", lines: ["RETURN", "TO SITE"], ariaLabel: "Disconnect and return to ordinary website", action: "exit", accent: PALETTE.goldBright, isExit: true }
+    ];
+  }
+
+  function selectGeometryMode(width, height, override) {
+    if (override === "desktop" || override === "portrait" || override === "landscape") return override;
+    var w = Math.max(240, Number(width) || 1024);
+    var h = Math.max(240, Number(height) || 800);
+    var aspect = w / h;
+    if (aspect < 0.82 || (w <= 560 && h >= w)) return "portrait";
+    if (aspect > 1.38 && h <= 540) return "landscape";
+    return "desktop";
+  }
+
+  function buildPhysicalLayout(viewIndex, geometryMode, cssWidth, cssHeight) {
+    var view = CHANNEL_VIEWS[viewIndex] || CHANNEL_VIEWS[0];
+    var mode = selectGeometryMode(cssWidth, cssHeight, geometryMode);
+    var ctrls = getControlsForView(viewIndex);
+    var placed = [];
+
+    if (mode === "desktop") {
+      if (ctrls.length === 8) {
+        // 8-channel Cathedral ring with 2 intentionally unassembled fictional sectors at bottom!
+        var stepDeg = 36;
+        var baseDeg = -162;
+        for (var k = 0; k < 8; k++) {
+          var a0 = baseDeg + k * stepDeg + 3;
+          var a1 = baseDeg + (k + 1) * stepDeg - 3;
+          var aMid = ((a0 + a1) * 0.5) * DEG;
+          var rMin = 0.270, rMax = 0.432, rMid = (rMin + rMax) * 0.5;
+          placed.push(Object.assign({}, ctrls[k], {
+            shape: "arc", coreCx: 0.5, coreCy: 0.5, rMin: rMin, rMax: rMax, aStartDeg: a0, aEndDeg: a1,
+            cx: 0.5 + Math.cos(aMid) * rMid, cy: 0.5 + Math.sin(aMid) * rMid
+          }));
+        }
+      } else {
+        // Approved V5 spacious 4-arc radial layout
+        var slots = [
+          { rMin: 0.264, rMax: 0.424, aStartDeg: -158, aEndDeg: -96 },
+          { rMin: 0.264, rMax: 0.424, aStartDeg: -84, aEndDeg: -22 },
+          { rMin: 0.264, rMax: 0.424, aStartDeg: 22, aEndDeg: 84 },
+          { rMin: 0.264, rMax: 0.424, aStartDeg: 96, aEndDeg: 158 }
+        ];
+        for (var i = 0; i < ctrls.length; i++) {
+          var s = slots[i % slots.length];
+          var am = ((s.aStartDeg + s.aEndDeg) * 0.5) * DEG;
+          var rm = (s.rMin + s.rMax) * 0.5;
+          placed.push(Object.assign({}, ctrls[i], {
+            shape: "arc", coreCx: 0.5, coreCy: 0.5, rMin: s.rMin, rMax: s.rMax, aStartDeg: s.aStartDeg, aEndDeg: s.aEndDeg,
+            cx: 0.5 + Math.cos(am) * rm, cy: 0.5 + Math.sin(am) * rm
+          }));
+        }
+      }
+      return { mode: "desktop", view: view, aspectRatio: 1.0, core: { cx: 0.5, cy: 0.5, r: 0.238 }, controls: placed };
+    }
+
+    if (mode === "portrait") {
+      var nonExit = ctrls.filter(function (c) { return !c.isExit; });
+      var exitCtrl = ctrls.filter(function (c) { return c.isExit; })[0];
+      var cols = 2;
+      var rows = Math.ceil(nonExit.length / cols);
+      var startY = 0.505;
+      var availH = 0.345;
+      var gapY = 0.018;
+      var plateH = Math.min(0.148, (availH - gapY * Math.max(0, rows - 1)) / Math.max(1, rows));
+      var padX = 0.06, gapX = 0.034;
+
+      for (var p = 0; p < nonExit.length; p++) {
+        var row = Math.floor(p / cols), col = p % cols;
+        var isLastOdd = (p === nonExit.length - 1 && nonExit.length % 2 === 1);
+        var w = isLastOdd ? (1 - padX * 2) : (1 - padX * 2 - gapX) * 0.5;
+        var x = isLastOdd ? padX : padX + col * (w + gapX);
+        var y = startY + row * (plateH + gapY);
+        placed.push(Object.assign({}, nonExit[p], { shape: "rect", x: x, y: y, w: w, h: plateH, cx: x + w * 0.5, cy: y + plateH * 0.5 }));
+      }
+      if (exitCtrl) {
+        placed.push(Object.assign({}, exitCtrl, { shape: "rect", x: padX, y: 0.872, w: 1 - padX * 2, h: 0.098, cx: 0.5, cy: 0.921 }));
+      }
+      return { mode: "portrait", view: view, aspectRatio: 0.5625, core: { cx: 0.5, cy: 0.252, r: 0.205 }, controls: placed };
+    }
+
+    // Landscape Smartphone / Wide Shallow Instrument
+    var leftC = [], rightC = [];
+    for (var l = 0; l < ctrls.length; l++) (l % 2 === 0 ? leftC : rightC).push(ctrls[l]);
+    function placeWing(list, wx, ww) {
+      var cnt = list.length, pad = 0.08, gap = 0.036;
+      var h = Math.min(0.26, (1 - pad * 2 - gap * Math.max(0, cnt - 1)) / Math.max(1, cnt));
+      var y0 = (1 - (h * cnt + gap * Math.max(0, cnt - 1))) * 0.5;
+      for (var j = 0; j < cnt; j++) {
+        var y = y0 + j * (h + gap);
+        placed.push(Object.assign({}, list[j], { shape: "rect", x: wx, y: y, w: ww, h: h, cx: wx + ww * 0.5, cy: y + h * 0.5 }));
+      }
+    }
+    placeWing(leftC, 0.032, 0.268);
+    placeWing(rightC, 0.700, 0.268);
+    return { mode: "landscape", view: view, aspectRatio: 1.7778, core: { cx: 0.5, cy: 0.5, r: 0.178 }, controls: placed };
+  }
+
+  function normDeg(d) { var a = d % 360; if (a > 180) a -= 360; if (a <= -180) a += 360; return a; }
+
+  function hitTestLayout(layout, nx, ny) {
+    if (!layout || !layout.controls || nx < 0 || nx > 1 || ny < 0 || ny > 1) return null;
+    for (var i = 0; i < layout.controls.length; i++) {
+      var c = layout.controls[i];
+      if (c.shape === "rect") {
+        if (nx >= c.x && nx <= c.x + c.w && ny >= c.y && ny <= c.y + c.h) return c;
+      } else if (c.shape === "arc") {
+        var dx = nx - c.coreCx, dy = ny - c.coreCy, r = Math.sqrt(dx * dx + dy * dy);
+        if (r >= c.rMin && r <= c.rMax) {
+          var deg = Math.atan2(dy, dx) / DEG, a0 = normDeg(c.aStartDeg), a1 = normDeg(c.aEndDeg);
+          if (a0 <= a1 ? (deg >= a0 && deg <= a1) : (deg >= a0 || deg <= a1)) return c;
+        }
+      }
+    }
+    return null;
+  }
+
+  function getSemanticButtonGeometry(ctrl) {
+    if (ctrl.shape === "rect") {
+      return { leftPct: ctrl.x * 100, topPct: ctrl.y * 100, widthPct: ctrl.w * 100, heightPct: ctrl.h * 100, clipPath: "none" };
+    }
+    var pts = [], steps = 8, a0 = ctrl.aStartDeg * DEG, a1 = ctrl.aEndDeg * DEG;
+    var minX = 1, maxX = 0, minY = 1, maxY = 0;
+    for (var i = 0; i <= steps; i++) {
+      var a = a0 + (i / steps) * (a1 - a0);
+      var ox = ctrl.coreCx + Math.cos(a) * ctrl.rMax, oy = ctrl.coreCy + Math.sin(a) * ctrl.rMax;
+      pts.push([ox, oy]);
+      if (ox < minX) minX = ox; if (ox > maxX) maxX = ox; if (oy < minY) minY = oy; if (oy > maxY) maxY = oy;
+    }
+    for (var j = steps; j >= 0; j--) {
+      var b = a0 + (j / steps) * (a1 - a0);
+      var ix = ctrl.coreCx + Math.cos(b) * ctrl.rMin, iy = ctrl.coreCy + Math.sin(b) * ctrl.rMin;
+      pts.push([ix, iy]);
+      if (ix < minX) minX = ix; if (ix > maxX) maxX = ix; if (iy < minY) minY = iy; if (iy > maxY) maxY = iy;
+    }
+    var w = Math.max(0.01, maxX - minX), h = Math.max(0.01, maxY - minY);
+    var poly = pts.map(function (pt) {
+      return (((pt[0] - minX) / w) * 100).toFixed(1) + "% " + (((pt[1] - minY) / h) * 100).toFixed(1) + "%";
+    }).join(", ");
+    return { leftPct: minX * 100, topPct: minY * 100, widthPct: w * 100, heightPct: h * 100, clipPath: "polygon(" + poly + ")" };
+  }
+
+  root.DigitalMatterLedgerGeoV7 = {
+    PALETTE: PALETTE,
+    CHANNEL_VIEWS: CHANNEL_VIEWS,
+    selectGeometryMode: selectGeometryMode,
+    buildPhysicalLayout: buildPhysicalLayout,
+    hitTestLayout: hitTestLayout,
+    getSemanticButtonGeometry: getSemanticButtonGeometry
+  };
+})(typeof globalThis !== "undefined" ? globalThis : window);

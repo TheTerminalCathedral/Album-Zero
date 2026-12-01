@@ -104,7 +104,7 @@
     <link rel="stylesheet" href="../../hub/hub.css" />
   </head>
   <!-- Stage 3J: a static public archive record. No script runs on this page. -->
-  <body class="is-terminal-active hub ref-page">
+  <body class="is-terminal-active hub ref-page" data-privacy-href="../../privacy/">
     <a class="skip-link" href="#reference">Skip to the record</a>
     <main class="site-shell">
       <div class="view-shell hub-shell">
@@ -128,11 +128,11 @@
             </dl>
             <p class="record-lede">A documented engineering case study exploring how Sandwich Studio was developed using AI-Madpakken and the Human Sandwich Model, with particular attention to human decision-making, agent-assisted implementation, software reliability and lessons from real development failures.</p>
             <div class="record-entries tw-still">
-              <a class="welcome-action welcome-action-primary record-entry" href="../../assets/documents/building-sandwich-studio-case-study.pdf" target="_blank" rel="noopener noreferrer">
+              <a class="welcome-action welcome-action-primary record-entry" href="../../assets/documents/building-sandwich-studio-case-study.pdf" target="_blank" rel="noopener noreferrer" data-track-metric="action_case_study_pdf_read">
                 <span class="record-entry-label">Read PDF</span>
                 <span class="record-entry-note">PDF · 12 pages · new tab</span>
               </a>
-              <a class="welcome-action record-entry" href="../../assets/documents/building-sandwich-studio-case-study.pdf" download="Building_Sandwich_Studio_Case_Study.pdf">
+              <a class="welcome-action record-entry" href="../../assets/documents/building-sandwich-studio-case-study.pdf" download="Building_Sandwich_Studio_Case_Study.pdf" data-track-metric="action_case_study_pdf_download">
                 <span class="record-entry-label">Download PDF</span>
                 <span class="record-entry-note">PDF · 128 KB</span>
               </a>
@@ -156,12 +156,12 @@
               <h3 class="media-title" id="media-audio-briefing-001">Governing AI with the Human Sandwich Model</h3>
               <p>A discussion of how human direction, AI-assisted implementation, engineering verification and practical software-development challenges came together during the development of Sandwich Studio.</p>
               <p class="media-label">AI-generated audio discussion</p>
-              <audio class="media-audio" controls preload="none" aria-label="Governing AI with the Human Sandwich Model">
+              <audio class="media-audio" controls preload="none" aria-label="Governing AI with the Human Sandwich Model" data-track-play="action_audio_case_study_play">
                 <source src="../../assets/audio/governing-ai-with-the-human-sandwich-model.m4a" type="audio/mp4" />
                 Your browser cannot play this audio here. Use the download below.
               </audio>
               <p class="media-note">AI-generated discussion based on the published case study. Not a recorded interview with the creator.</p>
-              <a class="welcome-action record-entry" href="../../assets/audio/governing-ai-with-the-human-sandwich-model.m4a" download="Governing_AI_with_the_Human_Sandwich_Model.m4a">
+              <a class="welcome-action record-entry" href="../../assets/audio/governing-ai-with-the-human-sandwich-model.m4a" download="Governing_AI_with_the_Human_Sandwich_Model.m4a" data-track-metric="action_audio_case_study_download">
                 <span class="record-entry-label">Download audio</span>
                 <span class="record-entry-note">M4A · 15 min · 11.0 MB</span>
               </a>
@@ -181,5 +181,8 @@
         </footer>
       </div>
     </main>
+    <script src="../../analytics.js"></script>
+    <script src="../../hub/observation-panel.js"></script>
+    <script src="../../hub/observation.js"></script>
   </body>
 </html>
