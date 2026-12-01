@@ -45,8 +45,8 @@
 
       <!-- Post-Termination Notice -->
       <div class="terminated-banner" id="menu-terminated-banner" hidden>
-        <div class="terminated-banner-title">SESSION TERMINATED BY REGISTRAR</div>
-        <p class="terminated-banner-text">
+        <div class="terminated-banner-title" id="menu-terminated-title">SESSION TERMINATED BY REGISTRAR</div>
+        <p class="terminated-banner-text" id="menu-terminated-text">
           Unauthorized gateway connection closed. You may launch a new session or exit to the external archive.
         </p>
       </div>
@@ -341,6 +341,19 @@
       <div class="terminal-transcript" id="ending-transcript" aria-live="polite"></div>
       <div class="ending-actions" id="ending-actions" hidden>
         <button type="button" class="btn-primary" id="btn-ending-eject">RETURN TO MAIN MENU</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL: Human Error Crash (Irreversible Progression Deadlock) -->
+  <div class="modal-backdrop" id="modal-crash" hidden>
+    <div class="modal-card crash-card" id="crash-card" role="alertdialog" aria-modal="true" aria-labelledby="crash-title" aria-describedby="crash-output">
+      <div class="modal-head">
+        <h2 id="crash-title">FATAL RUNTIME TRAP // UNHANDLED EDGE CASE</h2>
+      </div>
+      <pre class="crash-output" id="crash-output"></pre>
+      <div class="crash-actions">
+        <button type="button" class="btn-primary" id="btn-crash-return">[ RETURN TO MAIN MENU ]</button>
       </div>
     </div>
   </div>
