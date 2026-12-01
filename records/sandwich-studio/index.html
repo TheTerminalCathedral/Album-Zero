@@ -89,8 +89,8 @@
     <link rel="stylesheet" href="../../styles.css" />
     <link rel="stylesheet" href="../../hub/hub.css" />
   </head>
-  <!-- Stage 3L: a static public archive record. No script runs on this page. -->
-  <body class="is-terminal-active hub ref-page">
+  <!-- Stage 3L/3N: public archive record. Observation scripts stay idle while statistics are switched off. -->
+  <body class="is-terminal-active hub ref-page" data-privacy-href="../../privacy/">
     <a class="skip-link" href="#reference">Skip to the record</a>
     <main class="site-shell">
       <div class="view-shell hub-shell">
@@ -139,17 +139,17 @@
             <p>If you try Sandwich Studio and run into a problem, I'd appreciate a bug report. Feature requests and suggestions are welcome too.</p>
             <p>I'm still building it, and useful feedback can help shape what comes next.</p>
             <div class="record-entries tw-still">
-              <a class="welcome-action welcome-action-primary record-entry" href="https://github.com/TheTerminalCathedral/sandwich-studio" target="_blank" rel="noopener noreferrer">
+              <a class="welcome-action welcome-action-primary record-entry" href="https://github.com/TheTerminalCathedral/sandwich-studio" target="_blank" rel="noopener noreferrer" data-track-metric="link_sandwich_studio_github">
                 <span class="record-entry-label">Project on GitHub</span>
                 <span class="record-entry-note">TheTerminalCathedral/sandwich-studio</span>
                 <span class="sr-only">(opens in a new tab)</span>
               </a>
-              <a class="welcome-action record-entry" href="https://github.com/TheTerminalCathedral/sandwich-studio/releases/tag/v0.5.0-beta.1" target="_blank" rel="noopener noreferrer">
+              <a class="welcome-action record-entry" href="https://github.com/TheTerminalCathedral/sandwich-studio/releases/tag/v0.5.0-beta.1" target="_blank" rel="noopener noreferrer" data-track-metric="link_sandwich_studio_release">
                 <span class="record-entry-label">Public beta release</span>
                 <span class="record-entry-note">v0.5.0-beta.1 on GitHub</span>
                 <span class="sr-only">(opens in a new tab)</span>
               </a>
-              <a class="welcome-action record-entry" href="https://github.com/TheTerminalCathedral/sandwich-studio/issues" target="_blank" rel="noopener noreferrer">
+              <a class="welcome-action record-entry" href="https://github.com/TheTerminalCathedral/sandwich-studio/issues" target="_blank" rel="noopener noreferrer" data-track-metric="link_sandwich_studio_issues">
                 <span class="record-entry-label">Feature requests and bug reports</span>
                 <span class="record-entry-note">GitHub Issues</span>
                 <span class="sr-only">(opens in a new tab)</span>
@@ -170,5 +170,8 @@
         </footer>
       </div>
     </main>
+    <script src="../../analytics.js"></script>
+    <script src="../../hub/observation-panel.js"></script>
+    <script src="../../hub/observation.js"></script>
   </body>
 </html>
