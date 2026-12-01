@@ -1,0 +1,94 @@
+# Ready-to-use GitHub Actions workflow for the PRIVATE DISPOSABLE staging repo:
+#   TheTerminalCathedral/observation-ledger-test
+#
+# Copy to `.github/workflows/publish-ledger.yml` inside `observation-ledger-test`
+# ONLY after HUMAN authorizes staging provisioning.
+#
+# Security & minimum-permission guarantees:
+#   - Manual-only (`workflow_dispatch`) during staging E2E testing (zero automatic cron).
+#   - Retains restricted repo-level default GITHUB_TOKEN permissions; requests ONLY
+#     job-scoped `contents: write` (all other scopes `none`).
+#   - Uses repository secrets `OBSERVATION_RELAY_URL` and `OBSERVATION_EXPORT_SECRET`.
+#   - Supports `simulate_push_failure: true` input to prove an actual failed publication
+#     never calls `ack_batch` and never discards observations.
+#   - Verifies exact remote persistence (`git fetch origin main` + `cmp -s`) BEFORE `ack_batch`.
+
+name: Publish Staging Observation Ledger (Manual E2E)
+
+on:
+  workflow_dispatch:
+    inputs:
+      simulate_push_failure:
+        description: "Test failed publication (abort before git push; must NOT ack batch)"
+        required: false
+        default: false
+        type: boolean
+
+permissions: {}
+
+concurrency:
+  group: publish-observation-ledger-staging
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - name: Enforce authoritative main branch
+        if: github.ref != 'refs/heads/main'
+        run: |
+          echo "Refusing to publish from non-main ref: ${GITHUB_REF}"
+          exit 1
+
+      - name: Checkout observation-ledger-test (authoritative main)
+        uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 1
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+
+      - name: Freeze and export completed-week batches
+        env:
+          OBSERVATION_RELAY_URL: ${{ secrets.OBSERVATION_RELAY_URL }}
+          OBSERVATION_EXPORT_SECRET: ${{ secrets.OBSERVATION_EXPORT_SECRET }}
+        run: |
+          node scripts/publish-ledger.mjs export --ledger ledger-v2.json --ack-file .pending-acks.json
+
+      - name: Simulate failed publication before push (when requested)
+        if: ${{ inputs.simulate_push_failure == true }}
+        run: |
+          echo "SIMULATED PUBLICATION FAILURE: Aborting before git push. ack_batch MUST NOT run."
+          exit 1
+
+      - name: Commit, push, and verify remote main persistence (ephemeral GITHUB_TOKEN)
+        run: |
+          set -euo pipefail
+          test -f ledger-v2.json
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -- ledger-v2.json
+          if ! git diff --cached --quiet -- ledger-v2.json; then
+            git commit -m "Publish staging Observation Ledger ($(date -u +%Y-%m-%d))"
+            git push origin HEAD:main
+          else
+            echo "No local ledger changes to commit."
+          fi
+          # Verify exact byte-for-byte persistence on remote origin/main BEFORE ack_batch
+          git fetch origin main --depth=1
+          git show origin/main:ledger-v2.json > .remote-ledger-verify.json
+          cmp -s ledger-v2.json .remote-ledger-verify.json
+          rm -f .remote-ledger-verify.json
+
+      - name: Acknowledge persisted batches (only after remote main verified)
+        env:
+          OBSERVATION_RELAY_URL: ${{ secrets.OBSERVATION_RELAY_URL }}
+          OBSERVATION_EXPORT_SECRET: ${{ secrets.OBSERVATION_EXPORT_SECRET }}
+        run: |
+          node scripts/publish-ledger.mjs ack --ack-file .pending-acks.json

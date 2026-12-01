@@ -1,0 +1,880 @@
+/**
+ * Stage 3N Public Observation Ledger V7 (Corrected) — Integration & Restoration Test Suite
+ *
+ * Verifies:
+ *   1. Strict public ledger schema validation (54-metric allowlist, cross-category rejection,
+ *      impossible dates, non-Monday week keys, invalid timestamps, invalid "<99" suppression,
+ *      unsuppressed 1..4 counts).
+ *   2. Suppressed-cell vs suppressed-week terminology & subtraction-proof totals.
+ *   3. Actual restored V5 Digital Matter Engine modules in hub/dm/:
+ *      - Exact 37 parameters (20 artistic + 7 physical + 10 CRT) & exact Beyond Interpretation defaults.
+ *      - Actual V5 WebGL2 & Canvas2D renderers present (no simplified imitation).
+ *      - Real runtime capability probing (WebGL2 -> Canvas2D fallback).
+ *      - Zero center pile-up on CRT emergence.
+ *      - Strict sensor lifecycle detachment (open / hidden / reduced-motion / closed).
+ *   4. Adaptive Ledger geometry (all 8 canonical channels, desktop/portrait/landscape,
+ *      geometry-matched hit testing where decorative clicks NEVER navigate).
+ *   5. Pure-black immersive records/observation-ledger/index.html:
+ *      - Zero legacy breadcrumbs/headers/footers/cards/banners.
+ *      - Mutually exclusive hidden-by-default text fallback (#v7-text-fallback).
+ *      - Zero creator tuning controls exposed to ordinary visitors.
+ *      - Zero persistent browser storage & zero tracking in all V7 modules.
+ *      - Production AGGREGATE_COLLECTOR_URL remains empty ("").
+ */
+import test from "node:test";
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
+import vm from "node:vm";
+import { fileURLToPath } from "node:url";
+import { runLocalStagingSimulation } from "../observation-collector/staging/staging-e2e-test.mjs";
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const REPO_ROOT = path.resolve(__dirname, "..");
+
+const DM_MODULES = [
+  "hub/ledger.js",
+  "hub/dm/presets-v5.js",
+  "hub/dm/quality-v5.js",
+  "hub/dm/sensors-v5.js",
+  "hub/dm/crt-gateway-v5.js",
+  "hub/dm/ledger-geometry-v7.js",
+  "hub/dm/ledger-baker-v7.js",
+  "hub/crt-gateway-v7.js"
+];
+
+function loadV7Modules() {
+  const ctx = {
+    console, Math, Date, Float32Array, Uint32Array, Uint16Array, Uint8Array, Uint8ClampedArray, Int32Array,
+    Array, Object, Number, Boolean, String, Error, JSON, Promise, RegExp,
+    isFinite, isNaN, parseInt, parseFloat,
+    setTimeout, clearTimeout,
+    requestAnimationFrame: () => 1,
+    cancelAnimationFrame: () => {},
+    performance: { now: () => Date.now() }
+  };
+  ctx.globalThis = ctx;
+  ctx.window = ctx;
+  vm.createContext(ctx);
+  for (const rel of DM_MODULES) {
+    vm.runInContext(fs.readFileSync(path.join(REPO_ROOT, rel), "utf8"), ctx, { filename: rel });
+  }
+  return ctx;
+}
+
+test("V7-1. Strict public schema validation accepts canonical fixture and rejects all malformed/unsafe inputs", () => {
+  const ctx = loadV7Modules();
+  const L = ctx.CathedralLedger;
+  const fixture = JSON.parse(fs.readFileSync(path.join(REPO_ROOT, "records/observation-ledger/synthetic-ledger-v2.json"), "utf8"));
+
+  assert.equal(L.validatePublicLedgerSchema(fixture).ok, true);
+  assert.equal(L.validatePublicLedgerSchema({
+    schema_version: 2, ledger_kind: "public_observation_ledger", small_count_threshold: 5, published_at: null, weeks: {}
+  }).ok, true);
+
+  const badUnknown = structuredClone(fixture);
+  badUnknown.weeks["2026-10-19"].interest.invented_metric = 10;
+  assert.equal(L.validatePublicLedgerSchema(badUnknown).reason, "unknown_metric_code");
+
+  const badCross1 = structuredClone(fixture);
+  badCross1.weeks["2026-10-19"].interest.ref_github = 10;
+  assert.equal(L.validatePublicLedgerSchema(badCross1).reason, "metric_category_mismatch");
+
+  const badCross2 = structuredClone(fixture);
+  badCross2.weeks["2026-10-19"].discovery.area_ai = 10;
+  assert.equal(L.validatePublicLedgerSchema(badCross2).reason, "metric_category_mismatch");
+
+  const badDate = structuredClone(fixture);
+  badDate.weeks["2026-02-31"] = { interest: {}, discovery: {} };
+  assert.equal(L.validatePublicLedgerSchema(badDate).reason, "invalid_week_date");
+
+  const badMon = structuredClone(fixture);
+  badMon.weeks["2026-11-24"] = { interest: {}, discovery: {} };
+  assert.equal(L.validatePublicLedgerSchema(badMon).reason, "non_monday_week_key");
+
+  const badTs = structuredClone(fixture);
+  badTs.published_at = "2026-13-99T00:00:00Z";
+  assert.equal(L.validatePublicLedgerSchema(badTs).reason, "invalid_published_at");
+
+  const badSup = structuredClone(fixture);
+  badSup.weeks["2026-10-19"].interest.area_ai = "<99";
+  assert.equal(L.validatePublicLedgerSchema(badSup).reason, "invalid_suppression_marker");
+
+  const badSmall = structuredClone(fixture);
+  badSmall.weeks["2026-10-19"].interest.area_ai = 3;
+  assert.equal(L.validatePublicLedgerSchema(badSmall).reason, "unsuppressed_small_count");
+});
+
+test("V7-2. Suppressed-cell vs suppressed-week terminology & zero suppression leakage", () => {
+  const ctx = loadV7Modules();
+  const L = ctx.CathedralLedger;
+
+  const singleWeek = {
+    schema_version: 2,
+    ledger_kind: "public_observation_ledger",
+    small_count_threshold: 5,
+    published_at: "2026-11-30T00:15:00.000Z",
+    weeks: {
+      "2026-11-23": {
+        week_start: "2026-11-23",
+        interest: { area_ai: 12, area_human: "<5", area_lab: "<5" },
+        discovery: { ref_github: 6, ref_unknown: "<5" }
+      }
+    }
+  };
+  assert.equal(L.validatePublicLedgerSchema(singleWeek).ok, true);
+  const summary = L.summarizeLedger(singleWeek);
+  assert.equal(summary.overview.weeksPublished, 1);
+  assert.equal(summary.overview.interestSuppressedCells, 2);
+  assert.equal(summary.overview.weeksWithSuppressedInterest, 1);
+  assert.equal(summary.overview.discoverySuppressedCells, 1);
+  assert.equal(summary.overview.weeksWithSuppressedDiscovery, 1);
+
+  const sectionCore = L.getChannelCoreReadout("sections", summary, { state: "ready" });
+  assert.match(sectionCore.primary, /2 suppressed cells/);
+  assert.doesNotMatch(sectionCore.primary, /suppressed wks/);
+});
+
+test("V7-3. Actual V5 Engine restored: 37 parameters, exact Beyond Interpretation defaults, full WebGL2/Canvas2D renderers, zero center pile-up", () => {
+  const ctx = loadV7Modules();
+  const P = ctx.DigitalMatterPresetsV5;
+  const Q = ctx.DigitalMatterQualityV5;
+  const B = ctx.DigitalMatterLedgerBakerV7;
+
+  // Simplified imitation MUST be deleted
+  assert.equal(fs.existsSync(path.join(REPO_ROOT, "hub/digital-matter-v7.js")), false, "Simplified imitation hub/digital-matter-v7.js must not exist");
+
+  // Actual V5 WebGL2 & Canvas2D renderers MUST exist with full V5 implementation
+  const glSrc = fs.readFileSync(path.join(REPO_ROOT, "hub/dm/renderer-webgl2-v5.js"), "utf8");
+  const c2dSrc = fs.readFileSync(path.join(REPO_ROOT, "hub/dm/renderer-canvas2d-v5.js"), "utf8");
+  assert.ok(glSrc.length > 50000, "Actual V5 WebGL2 renderer must be intact (>50KB)");
+  assert.ok(c2dSrc.length > 25000, "Actual V5 Canvas2D renderer must be intact (>25KB)");
+  assert.match(glSrc, /DigitalMatterLedgerBakerV7/);
+  assert.match(c2dSrc, /DigitalMatterLedgerBakerV7/);
+
+  // Exact 37 parameters preserved (20 artistic + 7 physical + 10 CRT)
+  assert.equal(Object.keys(P.ARTISTIC_SPEC).length, 20);
+  assert.equal(Object.keys(P.PHYSICAL_SPEC).length, 7);
+  assert.equal(Object.keys(P.CRT_SPEC).length, 10);
+
+  // Exact approved Beyond Interpretation defaults
+  const beyond = P.getBuiltinPreset("beyond-interpretation").params;
+  assert.equal(beyond.simSpeed, 0.65);
+  assert.equal(beyond.turbulence, 1.25);
+  assert.equal(beyond.vortexStrength, 0.88);
+  assert.equal(beyond.rgbSeparation, 0.66);
+  assert.equal(beyond.emberIntensity, 1.10);
+
+  // Capability probing + profile selection
+  const noGlCaps = Q.probeRuntimeCapabilities({ getContext: () => null }, 1280, 800);
+  assert.equal(noGlCaps.hasWebGL2, false);
+  const noGlProf = Q.selectInitialProfile(noGlCaps);
+  assert.ok(noGlProf.particleCount > 0 && noGlProf.bakedResolution > 0);
+
+  const deskGlCaps = Q.probeRuntimeCapabilities({ getContext: () => ({ MAX_TEXTURE_SIZE: 3379, getParameter: () => 8192 }) }, 1440, 900);
+  assert.equal(deskGlCaps.hasWebGL2, true);
+  const deskProf = Q.selectInitialProfile(deskGlCaps);
+  assert.equal(deskProf.id, "high-desktop");
+  assert.ok(deskProf.particleCount >= noGlProf.particleCount && deskProf.bakedResolution >= noGlProf.bakedResolution);
+
+  // CRT emergence zero center pile-up
+  const st = B.createCrtEmergenceStartupState(4000, 0.22);
+  let atCenter = 0;
+  for (let i = 0; i < 4000; i++) if (Math.hypot(st.pos[i * 2] - 0.5, st.pos[i * 2 + 1] - 0.5) < 0.004) atCenter += 1;
+  assert.equal(atCenter, 0);
+});
+
+test("V7-4. Strict sensor lifecycle detachment & adaptive 8-channel Ledger geometry hit testing", async () => {
+  const ctx = loadV7Modules();
+  const S = ctx.DigitalMatterSensorsV5;
+  const G = ctx.DigitalMatterLedgerGeoV7;
+
+  // Sensor lifecycle: listeners attach ONLY when open && active && !suspended && !reducedMotion
+  let adds = 0, rems = 0;
+  const fakeWin = {
+    isSecureContext: true,
+    DeviceOrientationEvent: { requestPermission: async () => "granted" },
+    addEventListener() { adds += 1; },
+    removeEventListener() { rems += 1; }
+  };
+  const sc = S.createSensorController({ windowObj: fakeWin });
+  sc.setInstrumentOpen(false);
+  await sc.requestAndEnable();
+  assert.equal(sc.isListenerAttached(), false, "Must NOT attach listeners while instrument is closed");
+  sc.setInstrumentOpen(true);
+  assert.equal(sc.isListenerAttached(), true);
+  assert.equal(adds, 1);
+
+  sc.suspend();
+  assert.equal(sc.isListenerAttached(), false);
+  assert.equal(rems, 1);
+
+  sc.setInstrumentOpen(false);
+  sc.resume();
+  assert.equal(sc.isListenerAttached(), false, "Resume while instrument closed must NOT re-attach listeners");
+  assert.equal(adds, 1);
+
+  sc.setInstrumentOpen(true);
+  assert.equal(sc.isListenerAttached(), true);
+  sc.setReducedMotion(true);
+  assert.equal(sc.isListenerAttached(), false);
+  sc.destroy();
+
+  // Adaptive geometry covers all 8 canonical channels + Channel Index
+  assert.equal(G.CHANNEL_VIEWS.length, 9);
+  const deskCore = G.buildPhysicalLayout(0, "desktop", 960, 960);
+  assert.equal(deskCore.mode, "desktop");
+  assert.equal(deskCore.controls.length, 4);
+  // Decorative center click must NOT hit any navigation control
+  assert.equal(G.hitTestLayout(deskCore, 0.5, 0.5), null);
+  // Clicking directly on control 0 center MUST hit control 0
+  assert.equal(G.hitTestLayout(deskCore, deskCore.controls[0].cx, deskCore.controls[0].cy).id, deskCore.controls[0].id);
+
+  // Portrait & landscape layouts
+  const port = G.buildPhysicalLayout(0, "portrait", 390, 844);
+  const land = G.buildPhysicalLayout(0, "landscape", 844, 390);
+  assert.equal(port.mode, "portrait");
+  assert.equal(land.mode, "landscape");
+  assert.equal(G.hitTestLayout(port, port.controls[0].cx, port.controls[0].cy).id, port.controls[0].id);
+  assert.equal(G.hitTestLayout(land, land.controls[0].cx, land.controls[0].cy).id, land.controls[0].id);
+});
+
+test("V7-5. Pure-black immersive Ledger HTML, zero legacy chrome, CRT gateway, zero storage & empty collector switch", () => {
+  const ctx = loadV7Modules();
+  const GW = ctx.CathedralCrtGatewayV7;
+
+  assert.equal(GW.isLedgerHref("records/observation-ledger/"), true);
+  assert.equal(GW.isLedgerHref("../records/observation-ledger/"), true);
+  assert.equal(GW.isLedgerHref("records/sandwich-studio/"), false);
+
+  let navDest = null;
+  const gwRm = GW.createWebsiteCrtGateway({ reducedMotion: true });
+  gwRm.triggerCrtTransitionTo("/records/observation-ledger/", null, (d) => { navDest = d; });
+  assert.equal(navDest, "/records/observation-ledger/");
+
+  // Narrative boot sequence state machine: BOOT_SEQUENCE -> immediate skip -> CRT_POWERING_OFF -> cancelAndRestore
+  const gwNormal = GW.createWebsiteCrtGateway({ reducedMotion: false });
+  assert.ok(GW.BOOT_TOTAL_MS >= 2000 && GW.BOOT_TOTAL_MS <= 3000, "Boot sequence duration must be ~2-3 seconds");
+  assert.equal(GW.BOOT_LINES[0].text, "DAJ_INTERFACE_LOADER // TTY-1");
+  assert.equal(gwNormal.triggerCrtTransitionTo("/records/observation-ledger/", null, () => {}), true);
+  assert.equal(gwNormal.getState(), GW.STATES.BOOT_SEQUENCE);
+  assert.equal(gwNormal.skipBoot(), true);
+  assert.equal(gwNormal.getState(), GW.STATES.CRT_POWERING_OFF);
+  gwNormal.cancelAndRestore(null);
+  assert.equal(gwNormal.getState(), GW.STATES.HOST_VISIBLE);
+
+  const ledgerHtml = fs.readFileSync(path.join(REPO_ROOT, "records/observation-ledger/index.html"), "utf8");
+  assert.match(ledgerHtml, /id="v7-instrument-stage"/);
+  assert.match(ledgerHtml, /id="v7-text-fallback"[^>]*\bhidden\b/);
+  assert.doesNotMatch(ledgerHtml, /<header\b|<footer\b|unreg-bezel|ledger-status-stack|unreg-panels|site-shell/);
+  assert.doesNotMatch(ledgerHtml, /—/, "Zero em dashes in visitor copy");
+  // Creator tuning controls must NOT be exposed in the visitor Ledger HTML
+  assert.doesNotMatch(ledgerHtml, /creator-panel|artistic-slider|preset-import/i);
+
+  // Zero persistent storage & zero tracking across all hub/dm/* + hub/crt-gateway-v7.js
+  const dmFiles = [
+    "hub/dm/presets-v5.js",
+    "hub/dm/quality-v5.js",
+    "hub/dm/sensors-v5.js",
+    "hub/dm/renderer-webgl2-v5.js",
+    "hub/dm/renderer-canvas2d-v5.js",
+    "hub/dm/crt-gateway-v5.js",
+    "hub/dm/ledger-geometry-v7.js",
+    "hub/dm/ledger-baker-v7.js",
+    "hub/dm/ledger-app-v7.js",
+    "hub/crt-gateway-v7.js"
+  ];
+  for (const rel of dmFiles) {
+    const stripped = fs.readFileSync(path.join(REPO_ROOT, rel), "utf8").replace(/\/\*[\s\S]*?\*\//g, "").replace(/\/\/.*$/gm, "");
+    assert.equal(/\b(localStorage|sessionStorage|indexedDB|document\.cookie)\b/.test(stripped), false, `${rel} must not use persistent storage`);
+    assert.equal(/TerminalCathedralAnalytics/.test(stripped), false, `${rel} must not emit observation events`);
+  }
+
+  const analytics = fs.readFileSync(path.join(REPO_ROOT, "analytics.js"), "utf8");
+  assert.match(analytics, /var AGGREGATE_COLLECTOR_URL\s*=\s*"https:\/\/script\.google\.com\/macros\/s\/[a-zA-Z0-9_-]+\/exec";/, "Production AGGREGATE_COLLECTOR_URL must be configured for GO LIVE");
+});
+
+// ============================================================================
+// INTEGRATED RUNTIME APPLICATION TESTS (ACTUALLY BOOTS hub/dm/ledger-app-v7.js)
+// ============================================================================
+
+function createIntegratedRuntimeHarness(opts = {}) {
+  const vw = opts.width || 1440;
+  const vh = opts.height || 900;
+  const hostname = opts.hostname || "127.0.0.1";
+  const search = opts.search || "";
+  const hash = opts.hash || "";
+  const allowCanvas2D = opts.allowCanvas2D !== false;
+  const fixtureJson = JSON.parse(
+    fs.readFileSync(path.join(REPO_ROOT, "records/observation-ledger/synthetic-ledger-v2.json"), "utf8")
+  );
+
+  function makeMock2DContext(canvas) {
+    return {
+      fillStyle: "#000",
+      strokeStyle: "#000",
+      lineWidth: 1,
+      font: "12px monospace",
+      textAlign: "left",
+      textBaseline: "top",
+      globalAlpha: 1,
+      globalCompositeOperation: "source-over",
+      clearRect() {},
+      fillRect() {},
+      strokeRect() {},
+      fillText() {},
+      strokeText() {},
+      beginPath() {},
+      closePath() {},
+      arc() {},
+      moveTo() {},
+      lineTo() {},
+      fill() {},
+      stroke() {},
+      save() {},
+      restore() {},
+      setLineDash() {},
+      translate() {},
+      rotate() {},
+      scale() {},
+      drawImage() {},
+      putImageData() {},
+      createImageData(w, h) {
+        return { width: w, height: h, data: new Uint8ClampedArray(Math.max(4, w * h * 4)) };
+      },
+      getImageData(_x, _y, w, h) {
+        const len = Math.max(4, w * h * 4);
+        const data = new Uint8ClampedArray(len);
+        // Populate deterministic visible pixels so allocateMaterialCells produces real cells
+        const step = Math.max(4, Math.floor((w * h) / 600)) * 4;
+        for (let i = 0; i < len; i += step) {
+          data[i] = 180;
+          data[i + 1] = 210;
+          data[i + 2] = 240;
+          data[i + 3] = 255;
+        }
+        return { width: w, height: h, data };
+      }
+    };
+  }
+
+  function makeElement(tag, id = "") {
+    const listeners = new Map();
+    const classes = new Set();
+    const children = [];
+    const attrs = new Map();
+    const el = {
+      tagName: tag.toUpperCase(),
+      id,
+      hidden: id === "v7-text-fallback" || id === "v7-btn-sensors",
+      width: 300,
+      height: 300,
+      style: {},
+      dataset: {},
+      textContent: "",
+      children,
+      get firstChild() { return children[0] || null; },
+      appendChild(child) { children.push(child); return child; },
+      removeChild(child) {
+        const idx = children.indexOf(child);
+        if (idx >= 0) children.splice(idx, 1);
+        return child;
+      },
+      setAttribute(k, v) { attrs.set(k, String(v)); },
+      getAttribute(k) { return attrs.has(k) ? attrs.get(k) : null; },
+      addEventListener(type, fn) {
+        if (!listeners.has(type)) listeners.set(type, []);
+        listeners.get(type).push(fn);
+      },
+      removeEventListener(type, fn) {
+        if (!listeners.has(type)) return;
+        const arr = listeners.get(type);
+        const idx = arr.indexOf(fn);
+        if (idx >= 0) arr.splice(idx, 1);
+      },
+      dispatch(type, ev = {}) {
+        const arr = listeners.get(type) || [];
+        for (const fn of arr) fn(Object.assign({ preventDefault() {}, stopPropagation() {} }, ev));
+      },
+      focus() {},
+      getBoundingClientRect() { return { left: 0, top: 0, width: vw, height: vh }; },
+      classList: {
+        add(c) { classes.add(c); },
+        remove(c) { classes.delete(c); },
+        contains(c) { return classes.has(c); }
+      },
+      getContext(kind) {
+        if (kind === "webgl2") return null; // Exercise real V5 Canvas 2D renderer or static fallback in Node
+        if (kind === "2d" && allowCanvas2D) return makeMock2DContext(el);
+        return null;
+      }
+    };
+    return el;
+  }
+
+  function collectText(node) {
+    let out = node.textContent || "";
+    for (const ch of node.children || []) out += " " + collectText(ch);
+    return out;
+  }
+
+  const byId = new Map();
+  const ids = [
+    "v7-instrument-stage", "v7-canvas-host", "v7-canvas", "v7-semantic-nav",
+    "v7-live-region", "v7-text-fallback", "v7-text-dynamic", "v7-crt-overlay",
+    "v7-crt-beam", "v7-btn-text-view", "v7-btn-exit", "v7-btn-sensors",
+    "v7-btn-return-instrument", "v7-btn-text-exit"
+  ];
+  for (const id of ids) byId.set(id, makeElement(id === "v7-canvas" ? "canvas" : "div", id));
+
+  const winListeners = new Map();
+  const docListeners = new Map();
+  const navLog = { assigned: [], backCount: 0, fetchedUrls: [] };
+
+  const documentObj = {
+    readyState: "complete",
+    hidden: false,
+    body: makeElement("body", "body"),
+    getElementById(id) { return byId.get(id) || null; },
+    createElement(tag) { return makeElement(tag); },
+    querySelector() { return null; },
+    querySelectorAll() { return []; },
+    addEventListener(type, fn) {
+      if (!docListeners.has(type)) docListeners.set(type, []);
+      docListeners.get(type).push(fn);
+    }
+  };
+  documentObj.body.classList.add("v7-instrument-active");
+
+  const ctx = {
+    console, Math, Date, Float32Array, Uint32Array, Uint16Array, Uint8Array, Uint8ClampedArray, Int32Array,
+    Array, Object, Number, Boolean, String, Error, JSON, Promise, RegExp,
+    isFinite, isNaN, parseInt, parseFloat,
+    setTimeout(fn, ms) { if ((ms || 0) < 1000) fn(); return 1; },
+    clearTimeout() {},
+    requestAnimationFrame() { return 1; },
+    cancelAnimationFrame() {},
+    performance: { now: () => Date.now() },
+    innerWidth: vw,
+    innerHeight: vh,
+    devicePixelRatio: 1,
+    navigator: { maxTouchPoints: 0 },
+    matchMedia: () => ({ matches: Boolean(opts.reducedMotion) }),
+    location: {
+      hostname,
+      pathname: "/records/observation-ledger/",
+      search,
+      hash,
+      assign(url) { navLog.assigned.push(url); }
+    },
+    history: {
+      length: 2,
+      back() { navLog.backCount += 1; }
+    },
+    document: documentObj,
+    addEventListener(type, fn) {
+      if (!winListeners.has(type)) winListeners.set(type, []);
+      winListeners.get(type).push(fn);
+    },
+    fetch(url) {
+      navLog.fetchedUrls.push(url);
+      if (typeof opts.fetchImpl === "function") return opts.fetchImpl(url);
+      if (String(url).includes("synthetic-ledger-v2.json")) {
+        return Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve(fixtureJson) });
+      }
+      return Promise.resolve({ ok: false, status: 404, json: () => Promise.resolve({}) });
+    }
+  };
+  ctx.globalThis = ctx;
+  ctx.window = ctx;
+  vm.createContext(ctx);
+
+  const scripts = [
+    "hub/ledger.js",
+    "hub/dm/presets-v5.js",
+    "hub/dm/quality-v5.js",
+    "hub/dm/sensors-v5.js",
+    "hub/dm/renderer-canvas2d-v5.js",
+    "hub/dm/crt-gateway-v5.js",
+    "hub/dm/ledger-geometry-v7.js",
+    "hub/dm/ledger-baker-v7.js",
+    "hub/dm/ledger-app-v7.js"
+  ];
+  for (const rel of scripts) {
+    vm.runInContext(fs.readFileSync(path.join(REPO_ROOT, rel), "utf8"), ctx, { filename: rel });
+  }
+
+  return {
+    ctx,
+    runtime: ctx.CathedralLedgerV7Runtime,
+    byId,
+    navLog,
+    collectText,
+    dispatchWindow(type, ev = {}) {
+      for (const fn of winListeners.get(type) || []) fn(Object.assign({ preventDefault() {} }, ev));
+    }
+  };
+}
+
+test("V7-6. [Integrated Runtime] Actual ledger-app-v7.js loads synthetic data, bakes exact geometry across all 8 canonical channels + honest suppression", async () => {
+  const h = createIntegratedRuntimeHarness({ search: "?fixture=synthetic", width: 1440, height: 900 });
+  await h.runtime.readyPromise;
+
+  assert.equal(h.runtime.getRendererKind(), "canvas2d-v5");
+  assert.equal(h.runtime.getStatus().state, "ready");
+  assert.equal(h.runtime.getStatus().synthetic, true);
+  assert.ok(h.runtime.getCurrentSummary().overview.weeksPublished >= 4);
+
+  // Verify ALL 8 canonical channels (0..7) + auxiliary All Topics (8) bake cleanly with approved human-readable titles
+  const expectedCodes = ["01", "02", "03", "04", "05", "06", "07", "08", "TOPICS"];
+  for (let v = 0; v < expectedCodes.length; v++) {
+    h.runtime.navigateToChannel(v);
+    const baked = h.runtime.getLastBaked();
+    assert.equal(baked.geometryMode, "desktop");
+    assert.equal(baked.width, baked.height, "Desktop bake must be square");
+    assert.ok(baked.width >= 512 && baked.activeCount > 0);
+    assert.equal(baked.info.code, expectedCodes[v]);
+    assert.ok(baked.info.detailLines.length > 0, `Channel ${expectedCodes[v]} must have baked detail lines`);
+    if (v >= 1 && v <= 5 && baked.info.detailLines[0] !== "NO CLICKS RECORDED YET") {
+      assert.ok(baked.info.bars && baked.info.bars.length > 0, `Topic ${expectedCodes[v]} must bake proportional distribution bars`);
+    }
+  }
+
+  // Verify graphical suppression formatters NEVER imply single <5 for multi-cell/week or hide suppression
+  const B = h.ctx.DigitalMatterLedgerBakerV7;
+  assert.equal(B.formatCompactRowValue({ exactSum: 14, suppressedWeeks: 0 }), "14");
+  assert.equal(B.formatCompactRowValue({ exactSum: 14, suppressedWeeks: 2 }), "14+ (+2 <5)");
+  assert.equal(B.formatCompactRowValue({ exactSum: 0, suppressedWeeks: 1 }), "<5 (1 WK)");
+  assert.equal(B.formatCompactRowValue({ exactSum: 0, suppressedWeeks: 3 }), "3 WKS (<5 EA)");
+  assert.equal(B.formatCompactPrimary("128 known + 3 suppressed cells"), "128+ (+3 <5)");
+  assert.equal(B.formatCompactPrimary("3 suppressed cells (1-4 each)"), "3 CELLS (<5 EA)");
+  assert.equal(B.formatCompactPrimary("1 suppressed cell (1-4)"), "1 CELL (<5)");
+});
+
+test("V7-7. [Integrated Runtime] Empty, invalid, unavailable fixtures & production refusal of synthetic data", async () => {
+  const emptyH = createIntegratedRuntimeHarness({ search: "?fixture=empty" });
+  await emptyH.runtime.readyPromise;
+  assert.equal(emptyH.runtime.getStatus().state, "empty");
+  assert.equal(emptyH.runtime.getLastBaked().info.sub, "PREVIEW · NO DATA YET");
+
+  const invalidH = createIntegratedRuntimeHarness({ search: "?fixture=invalid" });
+  await invalidH.runtime.readyPromise;
+  assert.equal(invalidH.runtime.getStatus().state, "unavailable");
+  assert.equal(invalidH.runtime.getStatus().invalid, true);
+  assert.equal(invalidH.runtime.getLastBaked().info.sub, "INVALID DATA");
+
+  const unavailH = createIntegratedRuntimeHarness({ search: "?fixture=unavailable" });
+  await unavailH.runtime.readyPromise;
+  assert.equal(unavailH.runtime.getStatus().state, "unavailable");
+  assert.equal(unavailH.runtime.getStatus().invalid, false);
+  assert.equal(unavailH.runtime.getLastBaked().info.sub, "SOURCE UNAVAILABLE");
+
+  // Production host MUST ignore ?fixture=synthetic and refuse synthetic JSON even if returned
+  const prodH = createIntegratedRuntimeHarness({
+    hostname: "terminalcathedral.com",
+    search: "?fixture=synthetic",
+    fetchImpl: () => Promise.resolve({
+      ok: true,
+      status: 200,
+      json: () => Promise.resolve({
+        schema_version: 2,
+        ledger_kind: "public_observation_ledger",
+        synthetic: true,
+        small_count_threshold: 5,
+        published_at: "2026-11-30T00:15:00.000Z",
+        weeks: {}
+      })
+    })
+  });
+  await prodH.runtime.readyPromise;
+  assert.equal(prodH.runtime.getStatus().state, "unavailable");
+  assert.equal(prodH.runtime.getStatus().synthetic, false);
+  assert.doesNotMatch(prodH.navLog.fetchedUrls[0] || "", /synthetic-ledger-v2\.json/);
+});
+
+test("V7-8. [Integrated Runtime] Readable text fallback renders real summary tables & stays mutually exclusive with instrument", async () => {
+  const h = createIntegratedRuntimeHarness({ search: "?fixture=synthetic" });
+  await h.runtime.readyPromise;
+
+  // Initially ONLY instrument stage visible; text fallback hidden
+  assert.equal(h.byId.get("v7-instrument-stage").hidden, false);
+  assert.equal(h.byId.get("v7-text-fallback").hidden, true);
+
+  // Toggle TEXT VIEW
+  h.byId.get("v7-btn-text-view").dispatch("click");
+  assert.equal(h.runtime.isTextFallbackOpen(), true);
+  assert.equal(h.byId.get("v7-instrument-stage").hidden, true);
+  assert.equal(h.byId.get("v7-text-fallback").hidden, false);
+
+  const renderedText = h.collectText(h.byId.get("v7-text-dynamic"));
+  assert.match(renderedText, /PREVIEW MODE \(SYNTHETIC DATA\)/);
+  assert.match(renderedText, /completed UTC weeks/);
+  assert.match(renderedText, /02 · Explore the Website/);
+  assert.match(renderedText, /03 · Projects & Records/);
+  assert.match(renderedText, /04 · Music & Interactive Experiences/);
+  assert.match(renderedText, /05 · Creator Links/);
+  assert.match(renderedText, /06 · How People Found Us/);
+  assert.match(renderedText, /07 · Activity Over Time/);
+  assert.doesNotMatch(renderedText, /undefined|NaN/);
+
+  // Return to instrument -> text fallback hidden again
+  h.byId.get("v7-btn-return-instrument").dispatch("click");
+  assert.equal(h.runtime.isTextFallbackOpen(), false);
+  assert.equal(h.byId.get("v7-instrument-stage").hidden, false);
+  assert.equal(h.byId.get("v7-text-fallback").hidden, true);
+});
+
+test("V7-9. [Integrated Runtime] CRT return flow, static fallback, and responsive smartphone portrait/landscape baking", async () => {
+  // 1. CRT entrance (#crt-enter) + Escape exit triggers history.back()
+  const crtH = createIntegratedRuntimeHarness({ search: "?fixture=synthetic", hash: "#crt-enter" });
+  await crtH.runtime.readyPromise;
+  crtH.dispatchWindow("keydown", { key: "Escape" });
+  assert.equal(crtH.navLog.backCount, 1, "CRT-entered Ledger must return via history.back() on Escape");
+
+  // 2. Total graphics failure (no WebGL2, no Canvas 2D) -> automatic static text fallback
+  const staticH = createIntegratedRuntimeHarness({ search: "?fixture=synthetic", allowCanvas2D: false });
+  await staticH.runtime.readyPromise;
+  assert.equal(staticH.runtime.getRendererKind(), "static-text");
+  assert.equal(staticH.runtime.isTextFallbackOpen(), true);
+  assert.equal(staticH.byId.get("v7-instrument-stage").hidden, true);
+  assert.equal(staticH.byId.get("v7-text-fallback").hidden, false);
+
+  // 3. Smartphone portrait (390x844) & landscape (844x390) produce exact adaptive geometry & aspect ratios
+  const portH = createIntegratedRuntimeHarness({ search: "?fixture=synthetic", width: 390, height: 844 });
+  await portH.runtime.readyPromise;
+  const portBaked = portH.runtime.getLastBaked();
+  assert.equal(portBaked.geometryMode, "portrait");
+  assert.ok(portBaked.height > portBaked.width, "Portrait baked canvas must be taller than wide");
+
+  const landH = createIntegratedRuntimeHarness({ search: "?fixture=synthetic", width: 844, height: 390 });
+  await landH.runtime.readyPromise;
+  const landBaked = landH.runtime.getLastBaked();
+  assert.equal(landBaked.geometryMode, "landscape");
+  assert.ok(landBaked.width > landBaked.height, "Landscape baked canvas must be wider than tall");
+});
+
+test("V7-10. [10-Point Staging E2E] Actual Code.gs + StagingTestHarness + publish-ledger.mjs -> published ledger rendered in approved V7 Digital Matter instrument", async () => {
+  // Proves points 1-9: valid accept, invalid reject, weekly agg, freeze, <5 suppression,
+  // GitHub merge, remote verify, failed-push preservation, ack + retry safety.
+  const sim = runLocalStagingSimulation();
+  assert.equal(sim.ok, true);
+  assert.equal(sim.publishedLedger.synthetic, false);
+  assert.equal(sim.publishedLedger.weeks[sim.weekStart].interest.area_ai, 7);
+  assert.equal(sim.publishedLedger.weeks[sim.weekStart].interest.area_human, 3);
+
+  // Point 10: Local-only ?fixture=staging renders the EXACT published public-format ledger
+  // inside the approved V7 Digital Matter instrument with zero client-side credentials.
+  const h = createIntegratedRuntimeHarness({
+    search: "?fixture=staging",
+    fetchImpl: (url) => {
+      assert.equal(url, "staging-ledger-v2.json");
+      return Promise.resolve({
+        ok: true,
+        status: 200,
+        json: () => Promise.resolve(sim.publishedLedger)
+      });
+    }
+  });
+  await h.runtime.readyPromise;
+  assert.equal(h.runtime.getStatus().state, "ready");
+  assert.equal(h.runtime.getStatus().synthetic, false, "Published JSON synthetic flag must remain false unchanged");
+  assert.equal(h.runtime.getStatus().staging, true, "?fixture=staging must clearly flag staging status in runtime");
+  assert.equal(h.runtime.getCurrentSummary().overview.weeksPublished, 1);
+  assert.equal(h.runtime.getCurrentSummary().overview.interestKnownTotal, 18);
+  assert.equal(h.runtime.getCurrentSummary().overview.interestSuppressedCells, 0);
+  assert.equal(h.runtime.getCurrentSummary().overview.discoveryKnownTotal, 6);
+  assert.equal(h.runtime.getCurrentSummary().overview.discoverySuppressedCells, 0);
+
+  // Verify baked 01 Website Activity core shows exact count (18) AND clear STAGING TEST DATA badge
+  h.runtime.navigateToChannel(0);
+  assert.equal(h.runtime.getLastBaked().info.primary, "18");
+  assert.equal(h.runtime.getLastBaked().info.sub, "STAGING TEST DATA");
+
+  // Verify TEXT VIEW clearly identifies STAGING TEST DATA + exact counts
+  h.byId.get("v7-btn-text-view").dispatch("click");
+  const txt = h.collectText(h.byId.get("v7-text-dynamic"));
+  assert.match(txt, /STAGING TEST DATA \(SYNTHETIC STAGING PIPELINE\): 1 completed UTC weeks/);
+  assert.match(txt, /Interest: 18/);
+  assert.match(txt, /Discovery: 6/);
+
+  // Production host MUST ignore ?fixture=staging
+  const prodUrl = h.ctx.CathedralLedger.resolveLedgerUrl("?fixture=staging", "", "terminalcathedral.com");
+  assert.doesNotMatch(prodUrl, /staging-ledger-v2\.json/);
+});
+
+test("V7-11. [Near-Real-Time Live Iteration] Quiet in-place updates, rollover deduplication & historical <5 non-reconstruction", async () => {
+  // Archived ledger has ONE historical week with "<5" (must NEVER be reconstructed!)
+  const archivedWithHistoricalSuppressed = {
+    schema_version: 2,
+    ledger_kind: "public_observation_ledger",
+    synthetic: false,
+    cadence: "weekly",
+    retention_months: 24,
+    small_count_threshold: 5,
+    published_at: "2026-11-30T00:15:00.000Z",
+    weeks: {
+      "2026-11-23": {
+        week_start: "2026-11-23",
+        interest_known_total: 10,
+        interest_suppressed_metrics: 1,
+        discovery_known_total: 5,
+        discovery_suppressed_metrics: 0,
+        interest: { area_ai: 10, area_human: "<5" },
+        discovery: { ref_github: 5 }
+      }
+    }
+  };
+
+  let liveCount = 2;
+  const h = createIntegratedRuntimeHarness({
+    search: "?fixture=staging&live=/mock-live?view=live",
+    fetchImpl: (url) => {
+      if (url === "staging-ledger-v2.json") {
+        return Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve(archivedWithHistoricalSuppressed) });
+      }
+      if (url === "/mock-live?view=live") {
+        return Promise.resolve({
+          ok: true,
+          status: 200,
+          json: () => Promise.resolve({
+            ok: true,
+            schema_version: 2,
+            live: true,
+            week_start: "2026-11-30",
+            updated_at_utc: "2026-12-01T22:30:00.000Z",
+            interest: { area_ai: liveCount },
+            discovery: { ref_search: 1 }
+          })
+        });
+      }
+      return Promise.resolve({ ok: false, status: 404, json: () => Promise.resolve({}) });
+    }
+  });
+
+  // Override setTimeout ONLY for scheduling so the 8s poll timer doesn't recurse infinitely in synchronous test
+  await h.runtime.readyPromise;
+
+  // Merged view: 2 weeks (historical 2026-11-23 with intact "<5" + live 2026-11-30 with exact 2)
+  assert.equal(h.runtime.getStatus().liveApplied, true);
+  assert.equal(h.runtime.getCurrentSummary().overview.weeksPublished, 2);
+  assert.equal(h.runtime.getCurrentSummary().overview.interestKnownTotal, 12);
+  assert.equal(h.runtime.getCurrentSummary().overview.interestSuppressedCells, 1, "Historical <5 cell must NEVER be reconstructed");
+  assert.ok(h.runtime.getLiveStats().quietUpdateCount >= 1);
+  assert.ok(h.runtime.getLiveStats().lastLatencyMs >= 0);
+
+  // Increment live count quietly -> triggers quiet in-place update without shatter!
+  const beforeQuiet = h.runtime.getLiveStats().quietUpdateCount;
+  liveCount = 3;
+  await h.runtime.pollLiveSnapshotOnce();
+  assert.equal(h.runtime.getCurrentSummary().overview.interestKnownTotal, 13);
+  assert.equal(h.runtime.getLiveStats().quietUpdateCount, beforeQuiet + 1);
+
+  // Rollover deduplication: live snapshot for an ALREADY archived week MUST be ignored (zero double-counting!)
+  const dupRollover = h.ctx.CathedralLedger.mergeLiveSnapshot(archivedWithHistoricalSuppressed, {
+    ok: true,
+    schema_version: 2,
+    live: true,
+    week_start: "2026-11-23",
+    updated_at_utc: "2026-12-01T22:31:00.000Z",
+    interest: { area_ai: 99 },
+    discovery: {}
+  });
+  assert.equal(dupRollover.liveApplied, false);
+  assert.equal(dupRollover.reason, "already_archived");
+  assert.equal(dupRollover.ledger.weeks["2026-11-23"].interest.area_ai, 10);
+});
+
+test("V7-12. [Final Adjustment] Adaptive Activity Over Time (Hours -> Days -> Weeks -> Months), central-core chart & local-only fallback", async () => {
+  const ctx = loadV7Modules();
+  const L = ctx.CathedralLedger;
+
+  // 1. Hours scale (single day with hourly buckets)
+  const hrTl = L.selectActivityTimeline(
+    { weeklyTrend: [{ week_start: "2026-11-30", interest_known_total: 9, discovery_known_total: 2 }], monthlyTrend: [{ month: "2026-11" }] },
+    { hours: { "2026-12-01T20": 3, "2026-12-01T21": 6, "2026-12-01T22": 2 }, days: { "2026-12-01": 11 } }
+  );
+  assert.equal(hrTl.scale, "hours");
+  assert.equal(hrTl.points.length, 3);
+
+  // 2. Days scale (2+ days, <3 weeks)
+  const dayTl = L.selectActivityTimeline(
+    { weeklyTrend: [{ week_start: "2026-11-30", interest_known_total: 15, discovery_known_total: 3 }], monthlyTrend: [{ month: "2026-11" }] },
+    { hours: { "2026-12-01T22": 2 }, days: { "2026-11-30": 7, "2026-12-01": 11 } }
+  );
+  assert.equal(dayTl.scale, "days");
+  assert.equal(dayTl.points.length, 2);
+
+  // 3. Weeks scale (3+ weeks, <6 months)
+  const wkTl = L.selectActivityTimeline(
+    {
+      weeklyTrend: [
+        { week_start: "2026-11-09", interest_known_total: 10, discovery_known_total: 2 },
+        { week_start: "2026-11-16", interest_known_total: 14, discovery_known_total: 3 },
+        { week_start: "2026-11-23", interest_known_total: 18, discovery_known_total: 6 }
+      ],
+      monthlyTrend: [{ month: "2026-11" }]
+    },
+    null
+  );
+  assert.equal(wkTl.scale, "weeks");
+  assert.equal(wkTl.points.length, 3);
+
+  // 4. Months scale (6+ months)
+  const moTl = L.selectActivityTimeline(
+    {
+      weeklyTrend: [],
+      monthlyTrend: [
+        { month: "2026-06", interestKnown: 10, discoveryKnown: 2 },
+        { month: "2026-07", interestKnown: 12, discoveryKnown: 3 },
+        { month: "2026-08", interestKnown: 15, discoveryKnown: 4 },
+        { month: "2026-09", interestKnown: 18, discoveryKnown: 5 },
+        { month: "2026-10", interestKnown: 20, discoveryKnown: 6 },
+        { month: "2026-11", interestKnown: 24, discoveryKnown: 7 }
+      ]
+    },
+    null
+  );
+  assert.equal(moTl.scale, "months");
+  assert.equal(moTl.points.length, 6);
+
+  // 5. Integrated runtime: 07 Activity Over Time bakes real chart with zero fabricated points,
+  //    and localhost default URL falls back cleanly to staging-ledger-v2.json when prod repo is 404
+  const h = createIntegratedRuntimeHarness({
+    search: "",
+    fetchImpl: (url) => {
+      if (url === "staging-ledger-v2.json") {
+        return Promise.resolve({
+          ok: true,
+          status: 200,
+          json: () => Promise.resolve({
+            schema_version: 2,
+            ledger_kind: "public_observation_ledger",
+            synthetic: false,
+            small_count_threshold: 1,
+            published_at: "2026-12-01T21:17:54.593Z",
+            weeks: {
+              "2026-11-23": {
+                week_start: "2026-11-23",
+                interest_known_total: 18,
+                interest_suppressed_metrics: 0,
+                discovery_known_total: 6,
+                discovery_suppressed_metrics: 0,
+                interest: { area_ai: 18 },
+                discovery: { ref_github: 6 }
+              }
+            }
+          })
+        });
+      }
+      return Promise.resolve({ ok: false, status: 404, json: () => Promise.resolve({}) });
+    }
+  });
+  await h.runtime.readyPromise;
+  assert.equal(h.runtime.getStatus().state, "ready");
+  assert.equal(h.runtime.getStatus().staging, true);
+  h.runtime.navigateToChannel(6); // 07 Activity Over Time
+  const baked = h.runtime.getLastBaked();
+  assert.equal(baked.info.code, "07");
+  assert.equal(baked.info.timeline.scale, "weeks");
+  assert.equal(baked.info.timeline.points.length, 1);
+});

@@ -633,7 +633,7 @@ Select a route to proceed.</p>
                 <!-- Stage 2I (HUMAN approved direction): category level is archive information only. -->
                 <dl class="session-status category-index">
                   <div class="session-row"><dt>Archive category:</dt><dd>Experimental Records</dd></div>
-                  <div class="session-row"><dt>Available records:</dt><dd>02</dd></div>
+                  <div class="session-row"><dt>Available records:</dt><dd>03</dd></div>
                 </dl>
                 <p class="record-lede">Select a record to inspect.</p>
               </div>
@@ -710,6 +710,27 @@ Select a route to proceed.</p>
                           <span class="record-entry-note">M4A · 15 min · 11.0 MB</span>
                         </a>
                       </section>
+                    </div>
+                  </div>
+                </article>
+
+                <!-- Stage 3N (HUMAN approved): Public Observation Ledger as a genuine Lab project. Zero tracking attributes. -->
+                <article class="rec-item rec-kind-project" data-item="observation-ledger">
+                  <h3 class="rec-heading">
+                    <button type="button" class="rec-toggle" id="rec-lab-observation-ledger-toggle" aria-expanded="true" aria-controls="rec-lab-observation-ledger">
+                      <span class="rec-line"><span class="rec-id">Record 003</span><span class="rec-sep" aria-hidden="true"> · </span><span class="rec-title">Public Observation Ledger</span></span>
+                      <span class="rec-sub">Experimental analytics · Open statistics</span>
+                      <span class="rec-state" aria-hidden="true"></span>
+                    </button>
+                  </h3>
+                  <div class="rec-body" id="rec-lab-observation-ledger" role="region" aria-labelledby="rec-lab-observation-ledger-toggle">
+                    <div class="rec-body-inner">
+                      <p class="project-kind">Experimental analytics · Open statistics</p>
+                      <p>A self-built analytics system designed around consent, transparency and public access, rendered through a custom local pixel-reconstruction interface. The Cathedral collects its own observations and shares the published results with everyone.</p>
+                      <a class="welcome-action welcome-action-primary record-entry" href="records/observation-ledger/">
+                        <span class="record-entry-label">ACCESS OBSERVATION LEDGER</span>
+                        <span class="record-entry-note">Public weekly statistics · No consent required</span>
+                      </a>
                     </div>
                   </div>
                 </article>
@@ -833,7 +854,7 @@ Select a route to proceed.</p>
 
         <footer class="hub-footer">
           <p>The Terminal Cathedral · created by Dan Almer Jensen</p>
-          <p class="hub-footer-index"><a href="records/">Public record index</a></p>
+          <p class="hub-footer-index"><a href="records/">Public record index</a> · <a href="records/observation-ledger/">Public Observation Ledger</a> · <a href="privacy/">Privacy</a></p>
         </footer>
       </div>
     </main>
@@ -861,5 +882,6 @@ Select a route to proceed.</p>
     <script src="hub/observation.js"></script>
     <script src="hub/audio.js"></script>
     <script src="hub/breach.js"></script>
+    <script src="hub/crt-gateway-v7.js"></script>
   </body>
 </html>

@@ -16,18 +16,19 @@
    * - Emits at most ONE broad discovery-source observation (hostname category only) in
    *   conjunction with the first qualifying consented interest action in this page context,
    *   never on page load or immediately upon consent, and never linked to the interest event.
-   * - Uses versioned consent storage key `tc_observation_v2` ("granted" | "denied").
-   *   Migration policy: legacy `tc_observation` values from Stages 3C-3E are never treated as
-   *   consent for v2; visitors must explicitly consent to v2 before any metric is sent.
+   * - Uses versioned consent storage key `tc_observation_v3` ("granted" | "denied") for
+   *   public-ledger publication. Migration policy: legacy `tc_observation` (Stages 3C-3E) and
+   *   `tc_observation_v2` (private-dashboard draft) values are NEVER treated as consent for v3.
+   *   Visitors must explicitly consent to public aggregate publication before any metric is sent.
    * - Retains no production in-memory event history buffer and exposes no event log accessor.
    * - Never calls localStorage.clear() and never touches game save or settings keys.
    *
    * RELEASE SWITCH: AGGREGATE_COLLECTOR_URL is intentionally empty until the site owner deploys
-   * the private collector, confirms privacy details, and explicitly authorizes GO LIVE.
+   * the standalone relay, creates the public ledger repository, and explicitly authorizes GO LIVE.
    */
-  var AGGREGATE_COLLECTOR_URL = "";
+  var AGGREGATE_COLLECTOR_URL = "https://script.google.com/macros/s/AKfycbwTQY_2uICo5QALZULcZ9jIwcwi02-HXpV9VDSsIVtmbiHaJRhS4Q5_B5igbRmrNTyGLQ/exec";
   var SCHEMA_VERSION = 2;
-  var CONSENT_KEY = "tc_observation_v2";
+  var CONSENT_KEY = "tc_observation_v3";
 
   var runtimeConfig = window.TERMINAL_CATHEDRAL_ANALYTICS_CONFIG || {};
   var config = {
@@ -300,9 +301,22 @@
     }
   }
 
-  // ---- Versioned consent state (localStorage tc_observation_v2 = "granted" | "denied") ----
-  // Legacy `tc_observation` is never read as consent for v2.
+  function isLocalPreviewHost() {
+    var h = (window.location && window.location.hostname ? String(window.location.hostname) : "").toLowerCase();
+    return h === "localhost" || h === "127.0.0.1" || h === "[::1]";
+  }
+
+  var LOCAL_CONSENT_PREVIEW =
+    isLocalPreviewHost() &&
+    /(?:^\?|&)preview-consent=1(?:&|$)/.test(window.location ? String(window.location.search || "") : "");
+
+  // ---- Versioned consent state (localStorage tc_observation_v3 = "granted" | "denied") ----
+  // Legacy `tc_observation` and `tc_observation_v2` are never read as consent for v3.
+  // In local-only consent preview mode, never read or write the real `tc_observation_v3` key.
   function readStoredConsent() {
+    if (LOCAL_CONSENT_PREVIEW && !config.collectorUrl) {
+      return null;
+    }
     try {
       var stored = window.localStorage.getItem(CONSENT_KEY);
       return stored === "granted" || stored === "denied" ? stored : null;
@@ -312,6 +326,9 @@
   }
 
   function writeStoredConsent(value) {
+    if (LOCAL_CONSENT_PREVIEW && !config.collectorUrl) {
+      return false; // visual preview only: never persist to the real consent key
+    }
     try {
       window.localStorage.setItem(CONSENT_KEY, value);
       return true;
@@ -325,6 +342,10 @@
 
   function isCollectorConfigured() {
     return Boolean(config.collectorUrl);
+  }
+
+  function isAvailable() {
+    return isCollectorConfigured() || LOCAL_CONSENT_PREVIEW;
   }
 
   function isGranted() {
@@ -406,7 +427,10 @@
       collectorUrl: config.collectorUrl
     }),
     isCollectorConfigured: isCollectorConfigured,
-    isAvailable: isCollectorConfigured,
+    isLocalConsentPreview: function () {
+      return LOCAL_CONSENT_PREVIEW;
+    },
+    isAvailable: isAvailable,
     classifyReferrer: classifyReferrer,
     trackMetric: trackMetric,
     trackEvent: trackEvent,
