@@ -23,7 +23,7 @@
       .status-box { margin: 1.2rem 0; padding: 0.85rem 1rem; border: 1px solid var(--terminal-panel-edge); border-left: 3px solid var(--terminal-brass-trace); background: rgba(13, 18, 24, 0.72); }
     </style>
   </head>
-  <!-- Stage 3N: truthful privacy and browser storage notice. This page loads no analytics script. -->
+  <!-- Stage 3N v2: truthful privacy and browser storage notice. This page loads no analytics script. -->
   <body class="is-terminal-active hub">
     <main class="privacy-page">
       <p class="eyebrow">The Terminal Cathedral · Privacy and Storage</p>
@@ -36,21 +36,22 @@
       <p>This website is a personal project created and operated by Dan Almer Jensen. Our guiding principle for optional statistics is simple: <strong>we count what interests people; we don't keep track of people.</strong></p>
 
       <h2>What is measured (only if optional statistics are enabled and you choose YES)</h2>
-      <p>If optional statistics are enabled and you explicitly choose <strong>YES · ALLOW STATS</strong> in the Registrar Observation Protocol, the website counts aggregate daily totals for:</p>
+      <p>If optional statistics are enabled and you explicitly choose <strong>YES · ALLOW STATS</strong> in the Registrar Observation Protocol, the website counts aggregate daily totals for <strong>intentional, user-initiated actions only</strong>:</p>
       <ul>
-        <li>Which public pages are viewed (the homepage, the original Registrar Console, the Public Record Index, and individual public record pages).</li>
-        <li>Which homepage sections and project records are opened (Electronics, AI, Software, Mechanical, Music, The Lab, The Human, and their entries such as AI Madpakken, Theme Park World, Sandwich Studio, and Case Study 001).</li>
-        <li>Selected content actions: opening or downloading the Building Sandwich Studio PDF, playing or downloading the site's audio briefings, and entering the original Registrar Console or the <code>DAJ_CATHEDRAL_BREACH_TOOL</code> game entry point.</li>
-        <li>Selected outbound links: project repositories on GitHub, music links, and creator profile or contact links (GitHub, LinkedIn, Reddit). These are aggregate interest signals, not confirmed employers or unique individuals.</li>
-        <li>Broad discovery-source categories derived only from the referring website's domain name on arrival: search engines, GitHub, social platforms, other external websites, or direct/unknown (when no referrer is sent by the browser or app).</li>
-        <li>A coarse script-error counter (at most once per page load, without any error message or stack trace).</li>
+        <li>Selecting a homepage section or deliberately opening a project or archive record (Electronics, AI, Software, Mechanical, Music, The Lab, The Human, and their entries such as AI Madpakken, Theme Park World, Sandwich Studio, and Case Study 001).</li>
+        <li>Selected content actions: opening or downloading the Building Sandwich Studio PDF, deliberately starting audio playback or downloading the site's audio briefings, and entering the original Registrar Console or the <code>DAJ_CATHEDRAL_BREACH_TOOL</code> game entry point.</li>
+        <li>Selected outbound links: project repositories on GitHub, music links, and creator profile or contact links (GitHub, LinkedIn, Reddit). These are aggregate interest signals, not confirmed employers, customers, or unique individuals.</li>
+        <li>Deliberate entry and outbound link clicks inside the original Registrar Console.</li>
+        <li><strong>Broad discovery-source observation (separate from interest totals):</strong> Alongside the first qualifying consented action on a page, the site may record one broad discovery category derived only from the referring website's domain name (search engine, GitHub, social platform, other external website, or unknown). Missing, withheld, or ambiguous referrers are recorded as unknown rather than claimed as direct visits, and discovery counts are incomplete because browsers and apps frequently suppress referrer headers.</li>
       </ul>
 
       <h2>What is NOT measured</h2>
       <p>The website does not use Google Analytics, advertising trackers, or third-party analytics SDKs. Even if you choose YES, our analytics system does not collect or store:</p>
       <ul>
+        <li>Automatic page-view counters, arrival counters, or anything triggered merely by loading a page.</li>
+        <li>JavaScript error telemetry, automatic dialogue progression metrics, or routing-error telemetry.</li>
         <li>Visitor IDs, session IDs, HTTP cookies, or personal visitor profiles.</li>
-        <li>Individual click histories or cross-page visit journeys.</li>
+        <li>Individual click histories, in-browser event logs, or cross-page visit journeys.</li>
         <li>Time-on-site, session duration, scroll depth, mouse movement, or keystrokes.</li>
         <li>Device or browser analytics, screen size, or browser fingerprints.</li>
         <li>IP addresses in our analytics database, or country, city, or GPS location. (Country-level aggregates are not collected under the current GitHub Pages and Google Apps Script setup.)</li>
@@ -61,13 +62,13 @@
       <h2>Browser storage used on this website</h2>
       <p>This website sets <strong>no HTTP cookies</strong>. It uses browser <code>localStorage</code> only in two narrow cases:</p>
       <ul>
-        <li><strong>Consent preference (only when optional statistics are enabled and you click YES or NO):</strong> stored under <code>tc_observation</code> with the value <code>granted</code> or <code>denied</code>. It contains no identifier or timestamp, and is never written before you make a choice.</li>
+        <li><strong>Versioned consent preference (only when optional statistics are enabled and you click YES or NO):</strong> stored under <code>tc_observation_v2</code> with the value <code>granted</code> or <code>denied</code>. It contains no identifier or timestamp, and is never written before you make a choice. Any older <code>tc_observation</code> key from earlier drafts is ignored and never activates v2 statistics.</li>
         <li><strong>Game saves and settings (only if you open <code>/archive-probe/</code>):</strong> <code>DAJ_CATHEDRAL_BREACH_TOOL</code> stores your local game progress (<code>tc_archive_probe_save_v1</code>) and audio/accessibility preferences (<code>tc_daj_breach_settings_v1</code>, <code>tc_archive_probe_muted_v1</code>) strictly inside your browser so your progress is not lost. That data never leaves your device.</li>
       </ul>
       <p>If your browser blocks <code>localStorage</code>, the website still works normally and statistics remain off unless you explicitly opt in for the current page only.</p>
 
       <h2>What is sent, and which infrastructure providers process requests</h2>
-      <p>When optional statistics are enabled and you have chosen YES, each counted interaction sends one tiny JSON payload containing only a schema version and an allowlisted metric code, for example <code>{"v":2,"m":"area_software"}</code>. It is sent using a cookie-less <code>fetch</code> request (<code>credentials: "omit"</code>, <code>referrerPolicy: "no-referrer"</code>).</p>
+      <p>When optional statistics are enabled and you have chosen YES, each counted action sends one tiny JSON payload containing only a schema version and an allowlisted metric code, for example <code>{"v":2,"m":"area_software"}</code>. It is sent using a cookie-less <code>fetch</code> request (<code>credentials: "omit"</code>, <code>referrerPolicy: "no-referrer"</code>).</p>
       <ul>
         <li><strong>Website hosting (GitHub Pages):</strong> This website is hosted on GitHub Pages. As with any website, GitHub's servers receive standard technical request data from your browser to deliver the pages, including your IP address.</li>
         <li><strong>Statistics collector and storage (Google Apps Script and Google Sheets):</strong> When optional statistics are enabled, the tiny metric payload is sent to a small custom Google Apps Script deployed by Dan Almer Jensen on <code>script.google.com</code>. That script increments a daily total (<code>date | metric_code | count</code>) in a private Google Sheet accessible only to Dan. To deliver the HTTP request, Google's infrastructure necessarily processes standard network metadata such as your IP address in transit and maintains standard Google Apps Script execution logs under Google's privacy policy. Our script does not read, log, or store IP addresses or raw requests.</li>
@@ -75,11 +76,11 @@
       </ul>
 
       <h2>Retention, access, and limitations</h2>
-      <p>The private Google Sheet stores only daily aggregate totals (<code>date</code>, <code>metric_code</code>, <code>count</code>). No raw event history is retained. Daily totals are kept by Dan Almer Jensen for observing long-term interest trends until deleted or reset. Only Dan has access to the private spreadsheet.</p>
-      <p>Because this is a small personal website, a quiet day may have a total of 1 for a given metric. Daily aggregate totals are therefore privacy-minimized rather than a guarantee of absolute anonymity.</p>
+      <p>The private Google Sheet stores only daily aggregate totals (<code>date</code>, <code>metric_code</code>, <code>count</code>). No raw event history is retained. Detailed daily aggregate counters are retained for <strong>24 calendar months (UTC)</strong> and then deleted by a scheduled monthly maintenance script run under the owner's Google account. If automated maintenance stops running, older rows remain in the private sheet until the owner runs cleanup manually or restores the trigger. Only Dan Almer Jensen has access to the private spreadsheet.</p>
+      <p>Counts represent recorded actions, not unique visitors. Because this is a small personal website, a quiet day may have a total of 1 for a given metric. Daily aggregate totals are therefore privacy-minimized rather than a guarantee of absolute anonymity.</p>
 
       <h2>Changing or withdrawing your choice</h2>
-      <p>When optional statistics are active, you can reopen the consent panel at any time by clicking <strong>OBSERVATION PREFERENCES</strong> in the page footer. Choosing <strong>NO · THANKS</strong> stops all further statistics requests immediately.</p>
+      <p>When optional statistics are active, you can reopen the consent panel at any time by clicking <strong>OBSERVATION PREFERENCES</strong> in the page footer. Choosing <strong>NO · THANKS</strong> stops all further statistics requests immediately. Changing your consent choice is never counted as a content-interest metric.</p>
       <p>Because no visitor identifier is created or stored, withdrawing consent cannot remove counts that were already added to past daily aggregate totals.</p>
 
       <h2>Contact</h2>

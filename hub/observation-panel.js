@@ -1,10 +1,9 @@
 /*
- * Stage 3N, Registrar Observation Protocol (two-voice consent markup).
+ * Stage 3N, Registrar Observation Protocol v2 (two-voice consent markup).
  * Two voices: the Registrar makes the formal archive request; the collapsed personal record
  * holds Dan's honest note. hub/observation.js injects this markup only when statistics are
- * enabled (analytics.isAvailable()), and shows it only while no choice has been made (or when
- * reopened via OBSERVATION PREFERENCES). While statistics are switched off, none of this markup
- * enters the document.
+ * enabled (analytics.isAvailable()), and shows it only while no current-version choice has
+ * been made (or when reopened via OBSERVATION PREFERENCES).
  */
 window.CATHEDRAL_OBSERVATION = {
   buildPanel: function (privacyHref) {
@@ -32,9 +31,9 @@ window.CATHEDRAL_OBSERVATION = {
           '<div class="rec-body" id="observation-note" role="region" aria-labelledby="observation-note-toggle" hidden>' +
             '<div class="rec-body-inner">' +
               '<p>Hi. I\'m Dan. I built this site because I like making things, and I\'m curious about which parts people find interesting.</p>' +
-              '<p>With your permission, I\'d like to count clicks on selected projects, articles and links, along with broad discovery sources like search or GitHub.</p>' +
-              '<p>I don\'t need to know who you are. I\'m interested in aggregate daily totals, not in following individual visitors or measuring time on site.</p>' +
-              '<p>This is my own small statistics project. It doesn\'t use Google Analytics or advertising trackers. Daily totals are collected via a small Google Apps Script and stored in my private Google Sheet, explained in the privacy details below.</p>' +
+              '<p>With your permission, I\'d like to count intentional clicks on selected projects, articles, audio and links, plus a broad discovery category like search or GitHub when you interact.</p>' +
+              '<p>I don\'t need to know who you are. Nothing is counted just for loading a page, and I don\'t track time on site or follow individual visitors.</p>' +
+              '<p>This is my own small statistics project. It doesn\'t use Google Analytics or advertising trackers. Daily totals are collected via a small Google Apps Script, kept in my private Google Sheet for 24 months, and explained in the privacy details below.</p>' +
               '<p>You\'re completely welcome to say no. Everything still works.</p>' +
               '<p>Dan</p>' +
             '</div>' +

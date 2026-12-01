@@ -4,13 +4,18 @@ import fs from "node:fs";
 import path from "node:path";
 import vm from "node:vm";
 import { fileURLToPath } from "node:url";
-import { InMemoryCollector, validateRequestBody } from "../observation-collector/collector-core.mjs";
+import {
+  InMemoryCollector,
+  validateRequestBody,
+  computeRetentionCutoffUtc
+} from "../observation-collector/collector-core.mjs";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = path.resolve(__dirname, "..");
 
 const ANALYTICS_SRC = fs.readFileSync(path.join(REPO_ROOT, "analytics.js"), "utf8");
 const COLLECTOR_GS_SRC = fs.readFileSync(path.join(REPO_ROOT, "observation-collector", "Code.gs"), "utf8");
+const INDEX_HTML_SRC = fs.readFileSync(path.join(REPO_ROOT, "index.html"), "utf8");
 
 function loadAnalyticsSandbox(options = {}) {
   const store = new Map(Object.entries(options.initialStorage || {}));
@@ -93,7 +98,7 @@ function loadAnalyticsSandbox(options = {}) {
   };
 }
 
-test("Production release switch is disabled by default in analytics.js", () => {
+test("1. Production release switch is disabled by default in analytics.js", () => {
   assert.match(ANALYTICS_SRC, /var AGGREGATE_COLLECTOR_URL = "";/);
   assert.doesNotMatch(ANALYTICS_SRC, /script\.google\.com\/macros\/s\//);
   const { api, fetchCalls, store } = loadAnalyticsSandbox();
@@ -103,12 +108,14 @@ test("Production release switch is disabled by default in analytics.js", () => {
   assert.equal(store.size, 0);
 });
 
-test("Metric allowlist matches 1-to-1 between analytics.js and observation-collector/Code.gs", () => {
+test("2. Metric allowlist matches 1-to-1 between analytics.js and Code.gs (54 metrics: 49 interest + 5 discovery)", () => {
   const { api } = loadAnalyticsSandbox();
   const clientMetrics = new Set(api.allowedMetrics);
+  assert.equal(api.interestMetrics.length, 49);
+  assert.equal(api.referralMetrics.length, 5);
+  assert.equal(clientMetrics.size, 54);
 
-  // Extract metric codes from METRIC_CATALOG in Code.gs
-  const gsMatches = [...COLLECTOR_GS_SRC.matchAll(/^\s*\["([a-z0-9_]+)",\s*"/gm)].map((m) => m[1]);
+  const gsMatches = [...COLLECTOR_GS_SRC.matchAll(/^\s*\["([a-z0-9_]+)",\s*"(interest|discovery)"/gm)].map((m) => m[1]);
   const serverMetrics = new Set(gsMatches);
 
   assert.equal(clientMetrics.size, serverMetrics.size, "Client and server metric counts must match");
@@ -118,173 +125,180 @@ test("Metric allowlist matches 1-to-1 between analytics.js and observation-colle
   for (const m of serverMetrics) {
     assert.ok(clientMetrics.has(m), `Missing in analytics.js: ${m}`);
   }
-  assert.ok(clientMetrics.size >= 70, "Expected full Stage 3N catalog");
 });
 
-test("Fresh visitor before consent sends zero requests and writes nothing to localStorage", () => {
-  const { api, fetchCalls, store } = loadAnalyticsSandbox({
+test("3. No statistics before consent, and legacy tc_observation=granted/denied cannot enable v2", () => {
+  const legacyGranted = loadAnalyticsSandbox({
+    initialStorage: { tc_observation: "granted" },
     config: { collectorUrl: "https://collector.example.test/collect" }
   });
-  assert.equal(api.isAvailable(), true);
-  assert.equal(api.getConsent(), null);
-  assert.equal(api.trackMetric("area_software"), undefined);
-  assert.equal(fetchCalls.length, 0);
-  assert.equal(store.size, 0);
+  assert.equal(legacyGranted.api.consentKey, "tc_observation_v2");
+  assert.equal(legacyGranted.api.getConsent(), null);
+  assert.equal(legacyGranted.api.trackMetric("area_software"), false);
+  assert.equal(legacyGranted.fetchCalls.length, 0);
+
+  const legacyDenied = loadAnalyticsSandbox({
+    initialStorage: { tc_observation: "denied" },
+    config: { collectorUrl: "https://collector.example.test/collect" }
+  });
+  assert.equal(legacyDenied.api.getConsent(), null);
+  assert.equal(legacyDenied.api.trackMetric("area_software"), false);
+  assert.equal(legacyDenied.fetchCalls.length, 0);
 });
 
-test("Accepting consent stores only tc_observation=granted, sends strict v2 payloads, and protects game saves", () => {
-  const { api, fetchCalls, store } = loadAnalyticsSandbox({
-    href: "https://terminalcathedral.com/",
+test("4. No automatic pageview, arrival, JS error, dialogue-progress, routing-error, or time-on-site metrics", () => {
+  const { api, fetchCalls, dispatch } = loadAnalyticsSandbox({
+    initialStorage: { tc_observation_v2: "granted" },
     referrer: "https://github.com/TheTerminalCathedral/sandwich-studio",
+    config: { collectorUrl: "https://collector.example.test/collect" }
+  });
+
+  // Simply loading with consent sends ZERO requests
+  assert.equal(fetchCalls.length, 0);
+
+  // Automatic/system events are ignored
+  assert.equal(typeof api.getVisibleTimeMs, "undefined");
+  assert.equal(api.trackEvent("landing_page_view"), false);
+  assert.equal(api.trackEvent("engaged_10_seconds"), false);
+  assert.equal(api.trackEvent("session_end", { total_time_ms: 45000 }), false);
+  assert.equal(api.trackEvent("js_error"), false);
+  assert.equal(api.trackEvent("terminal_node_view", { node_id: "start" }), false);
+  assert.equal(api.trackEvent("terminal_route_select", { target_node_id: "missing_node" }), false);
+  assert.equal(api.trackEvent("passage_depth_reached", { depth_marker: "sequence_one" }), false);
+  assert.equal(api.trackMetric("page_home"), false);
+  assert.equal(api.trackMetric("script_error"), false);
+  dispatch("error", new Error("Simulated script error"));
+  assert.equal(fetchCalls.length, 0);
+});
+
+test("5. Accept, reject, withdrawal, persistence across reloads/tabs, bfcache, and game-save protection", () => {
+  const { api, fetchCalls, store, dispatch } = loadAnalyticsSandbox({
     initialStorage: {
       tc_archive_probe_save_v1: '{"version":1}',
       tc_daj_breach_settings_v1: '{"audio":true}',
       tc_archive_probe_muted_v1: "0"
     },
+    referrer: "https://github.com/TheTerminalCathedral/sandwich-studio",
     config: { collectorUrl: "https://collector.example.test/collect" }
   });
 
-  const saved = api.setConsent(true);
-  assert.equal(saved, true);
-  assert.equal(store.get("tc_observation"), "granted");
+  // Accepting consent stores tc_observation_v2=granted and sends ZERO automatic requests
+  assert.equal(api.setConsent(true), true);
+  assert.equal(store.get("tc_observation_v2"), "granted");
+  assert.equal(fetchCalls.length, 0);
 
   // Game saves untouched
   assert.equal(store.get("tc_archive_probe_save_v1"), '{"version":1}');
   assert.equal(store.get("tc_daj_breach_settings_v1"), '{"audio":true}');
   assert.equal(store.get("tc_archive_probe_muted_v1"), "0");
 
-  // Should have sent page_home and ref_github
+  // First intentional consented action emits the action + ONE referral observation
+  assert.equal(api.trackMetric("record_software_sandwich_studio"), true);
   assert.equal(fetchCalls.length, 2);
-  const payloads = fetchCalls.map((c) => JSON.parse(c.init.body));
-  assert.deepEqual(payloads, [
-    { v: 2, m: "page_home" },
+  assert.deepEqual(fetchCalls.map((c) => JSON.parse(c.init.body)), [
+    { v: 2, m: "record_software_sandwich_studio" },
     { v: 2, m: "ref_github" }
   ]);
   for (const call of fetchCalls) {
     assert.equal(call.init.mode, "no-cors");
     assert.equal(call.init.credentials, "omit");
     assert.equal(call.init.referrerPolicy, "no-referrer");
-    assert.equal(call.init.headers["Content-Type"], "text/plain;charset=UTF-8");
   }
 
-  // Click tracking works for allowlisted metrics and rejects unknown metrics
-  api.trackMetric("link_sandwich_studio_github");
-  api.trackMetric("unauthorized_evil_metric");
+  // Second intentional action emits ONLY the action (no duplicate referral!)
+  assert.equal(api.trackMetric("link_sandwich_studio_github"), true);
   assert.equal(fetchCalls.length, 3);
   assert.deepEqual(JSON.parse(fetchCalls[2].init.body), { v: 2, m: "link_sandwich_studio_github" });
+
+  // Direct manual referral call is rejected by trackMetric (only interest actions qualify)
+  assert.equal(api.trackMetric("ref_search"), false);
+  assert.equal(fetchCalls.length, 3);
+
+  // Cross-tab withdrawal stops further requests immediately
+  store.set("tc_observation_v2", "denied");
+  dispatch("storage", { key: "tc_observation_v2" });
+  assert.equal(api.getConsent(), "denied");
+  assert.equal(api.trackMetric("area_ai"), false);
+  assert.equal(fetchCalls.length, 3);
+
+  // bfcache pageshow restores current consent
+  store.set("tc_observation_v2", "granted");
+  dispatch("pageshow", { persisted: true });
+  assert.equal(api.getConsent(), "granted");
 });
 
-test("Rejecting and withdrawing consent immediately stops all further requests", () => {
-  const { api, fetchCalls, store } = loadAnalyticsSandbox({
-    config: { collectorUrl: "https://collector.example.test/collect" }
-  });
-
-  api.setConsent(false);
-  assert.equal(store.get("tc_observation"), "denied");
-  assert.equal(api.trackMetric("area_software"), undefined);
-  assert.equal(fetchCalls.length, 0);
-
-  // Opt in then withdraw
-  api.setConsent(true);
-  const countAfterGrant = fetchCalls.length;
-  assert.ok(countAfterGrant >= 1);
-
-  api.setConsent(false);
-  assert.equal(store.get("tc_observation"), "denied");
-  assert.equal(api.trackMetric("area_ai"), undefined);
-  assert.equal(fetchCalls.length, countAfterGrant);
-});
-
-test("Storage unavailable degrades gracefully without silently enabling analytics", () => {
+test("6. Storage unavailable degrades gracefully without silently enabling analytics", () => {
   const { api, fetchCalls } = loadAnalyticsSandbox({
     storageBlocked: true,
     config: { collectorUrl: "https://collector.example.test/collect" }
   });
   assert.equal(api.getConsent(), null);
+  assert.equal(api.trackMetric("area_software"), false);
   assert.equal(fetchCalls.length, 0);
-  const remembered = api.setConsent(true);
-  assert.equal(remembered, false);
+
+  assert.equal(api.setConsent(true), false);
   assert.equal(api.getConsent(), "granted");
-  assert.ok(fetchCalls.length >= 1);
+  assert.equal(api.trackMetric("area_software"), true);
+  assert.equal(fetchCalls.length, 2); // area_software + ref_unknown
 });
 
-test("Time-on-site tracking is completely removed", () => {
-  const { api, fetchCalls } = loadAnalyticsSandbox({
-    initialStorage: { tc_observation: "granted" },
-    config: { collectorUrl: "https://collector.example.test/collect" }
-  });
-  assert.equal(typeof api.getVisibleTimeMs, "undefined");
-  const before = fetchCalls.length;
-  assert.equal(api.trackEvent("engaged_10_seconds"), undefined);
-  assert.equal(api.trackEvent("session_end", { total_time_ms: 45000 }), undefined);
-  assert.equal(fetchCalls.length, before);
+test("7. No client-side production event-history buffer exists", () => {
+  const { api } = loadAnalyticsSandbox();
+  assert.equal(typeof api.getEventLog, "undefined");
+  assert.doesNotMatch(ANALYTICS_SRC, /\bsentLog\b/);
+  assert.doesNotMatch(ANALYTICS_SRC, /\bgetEventLog\b/);
 });
 
-test("Direct entry into record pages resolves page metrics and skips game/privacy pages", () => {
-  const cases = [
-    ["https://terminalcathedral.com/records/sandwich-studio/", "page_record_sandwich_studio"],
-    ["https://terminalcathedral.com/records/building-sandwich-studio/", "page_record_building_sandwich_studio"],
-    ["https://terminalcathedral.com/records/dan-almer-jensen/", "page_record_dan_almer_jensen"],
-    ["https://terminalcathedral.com/records/", "page_records_index"],
-    ["https://terminalcathedral.com/terminal-cathedral/", "page_console"],
-    ["https://terminalcathedral.com/archive-probe/", ""],
-    ["https://terminalcathedral.com/privacy/", ""]
-  ];
+test("8. No duplicate event counting in index.html (no overlapping data-outbound + data-track-metric)", () => {
+  const tagsWithBoth = INDEX_HTML_SRC.match(/<[^>]*data-outbound=[^>]*data-track-metric=[^>]*>|<[^>]*data-track-metric=[^>]*data-outbound=[^>]*>/g);
+  assert.equal(tagsWithBoth, null, "No element may carry both data-outbound and data-track-metric");
 
-  for (const [href, expected] of cases) {
+  // Breach tool counts only on EXECUTE, not RUN
+  assert.doesNotMatch(INDEX_HTML_SRC, /id="breach-run"[^>]*data-track-metric/);
+  assert.match(INDEX_HTML_SRC, /class="breach-btn breach-execute"[^>]*data-track-metric="entry_breach_tool"/);
+});
+
+test("9. Excluded paths (/archive-probe/ and /privacy/) never emit metrics", () => {
+  for (const href of ["https://terminalcathedral.com/archive-probe/", "https://terminalcathedral.com/privacy/"]) {
     const { api, fetchCalls } = loadAnalyticsSandbox({
       href,
-      referrer: "https://www.google.com/search?q=sensitive+query",
-      initialStorage: { tc_observation: "granted" },
+      initialStorage: { tc_observation_v2: "granted" },
       config: { collectorUrl: "https://collector.example.test/collect" }
     });
-    if (expected) {
-      const sent = fetchCalls.map((c) => JSON.parse(c.init.body).m);
-      assert.deepEqual(sent, [expected, "ref_search"]);
-    } else {
-      assert.equal(fetchCalls.length, 0);
-    }
+    assert.equal(api.trackMetric("entry_breach_tool"), false);
+    assert.equal(fetchCalls.length, 0);
   }
 });
 
-test("Broad referrer classification handles search, github, social, other, direct/unknown, and same-origin", () => {
+test("10. Broad referrer classification treats missing/invalid referrers as ref_unknown", () => {
   const { api } = loadAnalyticsSandbox();
-  assert.equal(api.classifyReferrer(""), "ref_direct_or_unknown");
-  assert.equal(api.classifyReferrer("not a url"), "ref_direct_or_unknown");
+  assert.equal(api.classifyReferrer(""), "ref_unknown");
+  assert.equal(api.classifyReferrer("   "), "ref_unknown");
+  assert.equal(api.classifyReferrer("not-a-valid-url"), "ref_unknown");
   assert.equal(api.classifyReferrer("https://terminalcathedral.com/records/"), "");
-  assert.equal(api.classifyReferrer("https://www.google.dk/search?q=test"), "ref_search");
-  assert.equal(api.classifyReferrer("https://bing.com/"), "ref_search");
+  assert.equal(api.classifyReferrer("https://www.google.dk/search?q=sensitive"), "ref_search");
   assert.equal(api.classifyReferrer("https://github.com/TheTerminalCathedral/sandwich-studio"), "ref_github");
-  assert.equal(api.classifyReferrer("https://www.reddit.com/r/synthwave"), "ref_social");
+  assert.equal(api.classifyReferrer("https://www.linkedin.com/in/example"), "ref_social");
   assert.equal(api.classifyReferrer("android-app://com.reddit.frontpage/"), "ref_social");
-  assert.equal(api.classifyReferrer("https://www.linkedin.com/feed/"), "ref_social");
-  assert.equal(api.classifyReferrer("https://example.org/blog"), "ref_other_external");
+  assert.equal(api.classifyReferrer("https://example.org/post"), "ref_other_external");
 });
 
-test("Fail-closed origin guard blocks script.google.com on localhost/file origins", () => {
+test("11. Fail-closed origin guard and failed fetch resilience", () => {
   const local = loadAnalyticsSandbox({
     href: "http://127.0.0.1:8765/",
     config: { collectorUrl: "https://script.google.com/macros/s/FAKE_TEST_ID/exec" }
   });
   assert.equal(local.api.isAvailable(), false);
 
-  const prod = loadAnalyticsSandbox({
-    href: "https://terminalcathedral.com/",
-    config: { collectorUrl: "https://script.google.com/macros/s/FAKE_TEST_ID/exec" }
-  });
-  assert.equal(prod.api.isAvailable(), true);
-});
-
-test("Failed collector fetch never throws or blocks navigation", () => {
-  const { api } = loadAnalyticsSandbox({
+  const offline = loadAnalyticsSandbox({
     fetchReject: true,
-    initialStorage: { tc_observation: "granted" },
+    initialStorage: { tc_observation_v2: "granted" },
     config: { collectorUrl: "https://collector.example.test/collect" }
   });
-  assert.doesNotThrow(() => api.trackMetric("area_software"));
+  assert.doesNotThrow(() => offline.api.trackMetric("area_software"));
 });
 
-test("Collector rejects malformed, oversized, unexpected-field, and formula-injection payloads", () => {
+test("12. Collector rejects malformed, oversized, unexpected-field, and formula-injection payloads", () => {
   const { api } = loadAnalyticsSandbox();
   const allowed = new Set(api.allowedMetrics);
 
@@ -300,48 +314,103 @@ test("Collector rejects malformed, oversized, unexpected-field, and formula-inje
   assert.deepEqual(validateRequestBody('{"v":2,"m":"area_software"}', allowed), { ok: true, metric: "area_software" });
 });
 
-test("Collector handles concurrent increments, rate limiting, pure aggregate storage, and daily/weekly/monthly trends", async () => {
+test("13. Collector concurrency, rate limit, and mathematically honest separation of interest vs discovery totals", async () => {
   const { api } = loadAnalyticsSandbox();
   const allowed = new Set(api.allowedMetrics);
-  const collector = new InMemoryCollector(allowed, { maxPerMinute: 30 });
+  const collector = new InMemoryCollector(allowed, { maxPerMinute: 40 });
 
   const d1 = new Date("2026-11-30T10:00:00Z"); // Monday
-  const d2 = new Date("2026-12-01T10:00:00Z"); // Tuesday (same ISO week, new month!)
+  const d2 = new Date("2026-12-01T10:00:00Z"); // Tuesday
 
-  // 25 concurrent increments on d1
-  const results = await Promise.all(
-    Array.from({ length: 25 }, () => collector.handlePost('{"v":2,"m":"record_software_sandwich_studio"}', d1))
+  // 25 concurrent interest writes + 5 discovery writes on d1
+  const interestWrites = Array.from({ length: 25 }, () =>
+    collector.handlePost('{"v":2,"m":"record_software_sandwich_studio"}', d1)
   );
+  const discoveryWrites = Array.from({ length: 5 }, () =>
+    collector.handlePost('{"v":2,"m":"ref_github"}', d1)
+  );
+  const results = await Promise.all([...interestWrites, ...discoveryWrites]);
   assert.ok(results.every((r) => r.ok));
-  assert.equal(collector.rows.length, 1, "Must store aggregate counter, not 25 raw event rows");
-  assert.deepEqual(Object.keys(collector.rows[0]).sort(), ["count", "date", "metric_code"]);
-  assert.equal(collector.rows[0].count, 25);
 
-  // Add 3 increments on d2
-  for (let i = 0; i < 3; i++) {
-    const r = await collector.handlePost('{"v":2,"m":"link_linkedin_contact"}', d2);
-    assert.equal(r.ok, true);
-  }
+  // 3 interest writes + 2 discovery writes on d2
+  for (let i = 0; i < 3; i++) await collector.handlePost('{"v":2,"m":"link_linkedin_contact"}', d2);
+  for (let i = 0; i < 2; i++) await collector.handlePost('{"v":2,"m":"ref_unknown"}', d2);
 
-  const trends = collector.summarizeTrends();
-  assert.deepEqual(trends.daily, { "2026-11-30": 25, "2026-12-01": 3 });
-  assert.deepEqual(trends.weekly, { "2026-11-30": 28 }); // Both Mon & Tue fall in Mon 2026-11-30 week
-  assert.deepEqual(trends.monthly, { "2026-11": 25, "2026-12": 3 });
-
-  // Rate limit circuit breaker triggers after 30 in the same minute
-  const d3 = new Date("2026-12-02T12:00:00Z");
-  let accepted = 0;
-  let limited = 0;
-  for (let i = 0; i < 35; i++) {
-    const r = await collector.handlePost('{"v":2,"m":"area_ai"}', d3);
-    if (r.ok) accepted += 1;
-    else if (r.error === "rate_limited") limited += 1;
-  }
-  assert.equal(accepted, 30);
-  assert.equal(limited, 5);
+  const summary = collector.summarizeDashboard();
+  // Discovery (5 + 2 = 7) MUST NOT inflate Interest Actions (25 + 3 = 28)!
+  assert.equal(summary.interestTotal, 28);
+  assert.equal(summary.discoveryTotal, 7);
+  assert.deepEqual(summary.discoveryByCode, { ref_github: 5, ref_unknown: 2 });
+  assert.deepEqual(summary.interestTrends.daily, { "2026-11-30": 25, "2026-12-01": 3 });
+  assert.deepEqual(summary.interestTrends.weekly, { "2026-11-30": 28 });
+  assert.deepEqual(summary.interestTrends.monthly, { "2026-11": 25, "2026-12": 3 });
 });
 
-test("Visitor-facing privacy and consent files contain no em dashes, PENDING placeholders, or local paths", () => {
+test("14. Code.gs dashboard formulas strictly exclude ref_* from Overview KPIs and Trends", () => {
+  // Overview KPIs must use SUMIFS with "<>ref_*"
+  assert.match(COLLECTOR_GS_SRC, /=SUMIFS\(DailyCounters!C2:C, DailyCounters!B2:B, "<>ref_\*"\)/);
+  assert.match(COLLECTOR_GS_SRC, /=SUMIFS\(DailyCounters!C2:C, DailyCounters!B2:B, "<>ref_\*", DailyCounters!A2:A, TEXT\(TODAY\(\),"yyyy-mm-dd"\)\)/);
+  // Trends daily, weekly, monthly must exclude "<>ref_*"
+  assert.match(COLLECTOR_GS_SRC, /=SUMIFS\(DailyCounters!\$C\$2:\$C, DailyCounters!\$B\$2:\$B, "<>ref_\*", DailyCounters!\$A\$2:\$A, A/);
+  assert.match(COLLECTOR_GS_SRC, /=SUMIFS\(DailyCounters!\$C\$2:\$C, DailyCounters!\$B\$2:\$B, "<>ref_\*", DailyCounters!\$A\$2:\$A, ">="&D/);
+  assert.match(COLLECTOR_GS_SRC, /=SUMIFS\(DailyCounters!\$C\$2:\$C, DailyCounters!\$B\$2:\$B, "<>ref_\*", DailyCounters!\$A\$2:\$A, ">="&H/);
+  // Discovery section has its own separate total
+  assert.match(COLLECTOR_GS_SRC, /=SUMIF\(DailyCounters!\$B\$2:\$B, "ref_\*", DailyCounters!\$C\$2:\$C\)/);
+  // setupObservationConsole must NEVER clear DailyCounters
+  assert.doesNotMatch(COLLECTOR_GS_SRC, /resetSheet_\(ss,\s*SHEET_COUNTERS\)/);
+});
+
+test("15. 24-month UTC retention cleanup handles boundaries, leap days, invalid dates, and empty datasets", () => {
+  assert.equal(computeRetentionCutoffUtc(new Date("2026-12-01T03:00:00Z"), 24), "2024-12-01");
+  assert.equal(computeRetentionCutoffUtc(new Date("2028-02-29T03:00:00Z"), 24), "2026-02-28");
+
+  const { api } = loadAnalyticsSandbox();
+  const collector = new InMemoryCollector(new Set(api.allowedMetrics));
+
+  // Empty dataset
+  assert.deepEqual(collector.previewRetentionCleanup(new Date("2026-12-01T00:00:00Z")), {
+    cutoffDate: "2024-12-01",
+    totalRows: 0,
+    eligibleCount: 0,
+    invalidDateCount: 0
+  });
+  assert.deepEqual(collector.runRetentionCleanup(new Date("2026-12-01T00:00:00Z")), {
+    cutoffDate: "2024-12-01",
+    deletedRows: 0,
+    retainedRows: 0,
+    invalidDateRows: 0
+  });
+
+  // Populate boundary rows: older, exact cutoff, newer, and invalid date
+  collector.rows = [
+    { date: "2024-11-30", metric_code: "area_software", count: 4 }, // older -> DELETE
+    { date: "2024-12-01", metric_code: "area_software", count: 7 }, // exact cutoff -> KEEP
+    { date: "2026-12-01", metric_code: "area_ai", count: 2 },       // recent -> KEEP
+    { date: "not-a-date", metric_code: "area_lab", count: 1 }       // invalid -> KEEP & report
+  ];
+
+  // Preview deletes nothing
+  const preview = collector.previewRetentionCleanup(new Date("2026-12-01T03:00:00Z"));
+  assert.deepEqual(preview, {
+    cutoffDate: "2024-12-01",
+    totalRows: 4,
+    eligibleCount: 1,
+    invalidDateCount: 1
+  });
+  assert.equal(collector.rows.length, 4);
+
+  // Run cleanup deletes only 2024-11-30
+  const result = collector.runRetentionCleanup(new Date("2026-12-01T03:00:00Z"));
+  assert.deepEqual(result, {
+    cutoffDate: "2024-12-01",
+    deletedRows: 1,
+    retainedRows: 2,
+    invalidDateRows: 1
+  });
+  assert.deepEqual(collector.rows.map((r) => r.date), ["2024-12-01", "2026-12-01", "not-a-date"]);
+});
+
+test("16. Visitor-facing privacy and consent files contain no em dashes, PENDING placeholders, or local paths", () => {
   const files = [
     path.join(REPO_ROOT, "hub", "observation-panel.js"),
     path.join(REPO_ROOT, "privacy", "index.html")

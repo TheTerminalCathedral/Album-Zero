@@ -1,6 +1,6 @@
-# Registrar Observation Console — Human Setup & Operations Guide
+# Registrar Observation Console — Human Setup & Operations Guide (Stage 3N v2)
 
-This guide explains how the site owner creates and operates the private Google Sheets database and Google Apps Script collector for **Stage 3N (Registrar Observation Protocol)**.
+This guide explains how the site owner creates, verifies, and operates the private Google Sheets database, Google Apps Script collector, and 24-month retention cleanup for **Stage 3N (Registrar Observation Protocol v2)**.
 
 No credentials, spreadsheet IDs, or live Web App URLs are stored in this repository.
 
@@ -27,65 +27,74 @@ No credentials, spreadsheet IDs, or live Web App URLs are stored in this reposit
 ## 3. Install the Collector & Build the Dashboard
 
 1. In your new private Google Sheet, open **Extensions -> Apps Script**.
-2. Replace the default `Code.gs` contents with the contents of `observation-collector/Code.gs` from this repository.
+2. Replace the default `Code.gs` contents with `observation-collector/Code.gs` from this repository.
 3. Click **Save** and name the Apps Script project `Cathedral Observation Collector`.
-4. In the function dropdown at the top, select `setupObservationConsole` and click **Run**.
+4. In the function dropdown, select `setupObservationConsole` and click **Run**.
+   - **Safe to re-run:** `setupObservationConsole()` never deletes existing rows in `DailyCounters`.
 5. Approve the Google authorization prompt for your own account.
-   - **Permissions required and why:** Access to the bound Google Sheet (`spreadsheets`) so the script can build the dashboard tabs and increment `DailyCounters`. No Drive-wide sharing or Gmail/Calendar access is requested.
-6. Return to your Google Sheet and confirm all 5 tabs were created:
-   - `Overview` (KPIs, top projects/content, creator & professional interest signals, broad discovery sources, country status note, chart)
-   - `Trends` (Daily 30-day, Weekly 12-week, Monthly 12-month rollups and trend chart)
+   - **Permissions required and why:**
+     - `spreadsheets` (bound sheet): build dashboard tabs, increment `DailyCounters`, and run 24-month retention cleanup.
+     - `script.scriptapp`: install the owner-controlled monthly time-driven cleanup trigger (`installRetentionTrigger`).
+6. Confirm all 5 tabs were created:
+   - `Overview` (Interest Action KPIs excluding `ref_*`, Top Projects & Content, Creator & Professional Interest Signals, separate Discovery-Source Observations section + bar chart, Country status note)
+   - `Trends` (Daily 30d, Weekly 12w, Monthly 12m Interest Action rollups — excluding `ref_*` — plus line chart)
    - `DailyCounters` (`date | metric_code | count` — the sole write target)
-   - `MetricCatalog` (complete 74-metric allowlist)
-   - `SetupAndGovernance` (governance & retention notes)
+   - `MetricCatalog` (complete 54-metric allowlist: 49 intentional interest actions + 5 discovery observations)
+   - `SetupAndGovernance` (governance, retention, and limitation notes)
 
 ---
 
-## 4. Deploy as a Web App (Only When Ready to Test or Activate)
+## 4. Install & Verify 24-Month Retention Maintenance
 
-1. In Apps Script, click **Deploy -> New deployment**.
-2. Select type: **Web app**.
-3. Configure:
+Retention policy: **Detailed daily aggregate counters in `DailyCounters` are retained for 24 calendar months (UTC), then deleted.** Rows with `date < cutoffDate` (where `cutoffDate` is exactly 24 calendar months before today in UTC `YYYY-MM-DD`) are deleted; rows with `date >= cutoffDate` are kept. Invalid/malformed date rows are never silently deleted (their count is reported in logs).
+
+1. **Dry-run preview (safe, deletes nothing):** Select `previewRetentionCleanup` in Apps Script and click **Run**, then inspect **Execution log** for `{ cutoffDate, totalRows, eligibleCount, invalidDateCount }`.
+2. **Install the monthly trigger:** Select `installRetentionTrigger` and click **Run**. This schedules `runRetentionCleanup` on the 1st of each month (03:00–04:00) and removes any duplicate trigger first.
+3. **Verify trigger:** Open **Triggers** (clock icon in Apps Script sidebar) and confirm one monthly trigger exists for `runRetentionCleanup`.
+4. **If maintenance stops running:** If the Apps Script trigger fails or is removed, rows older than 24 months remain in your private sheet until you run `previewRetentionCleanup()` / `runRetentionCleanup()` manually or run `installRetentionTrigger()` again. No external system or historical workbook is ever touched.
+
+---
+
+## 5. Deploy as a Web App (Only When Ready to Test or Activate)
+
+1. In Apps Script, click **Deploy -> New deployment** -> **Web app**.
+2. Configure:
    - **Description:** `Stage 3N Aggregate Collector v2`
-   - **Execute as:** `Me` (your owner account — this allows the script to write to your private Sheet without sharing the Sheet itself)
-   - **Who has access:** `Anyone` (required so consented browsers can `POST` increments without requiring visitors to sign in to Google)
-4. Click **Deploy** and copy the resulting `https://script.google.com/macros/s/.../exec` URL.
+   - **Execute as:** `Me` (your owner account — lets the script write to your private Sheet without sharing the Sheet itself)
+   - **Who has access:** `Anyone` (allows consented browsers to `POST` increments without requiring Google sign-in)
+3. Click **Deploy** and copy the resulting `https://script.google.com/macros/s/.../exec` URL.
 
 ---
 
-## 5. Controlled Verification Test (Before Enabling Production)
+## 6. Controlled Verification Test (Before Enabling Production)
 
-Before ever enabling production collection on `terminalcathedral.com`:
-
-1. Test `GET` on the Web App URL in a browser or `curl`:
-   - Expected response: `{"ok":true,"status":"collector_active","schemaVersion":2}`
-   - Confirm **zero** sheet data is returned.
-2. Send one controlled test `POST` with `Content-Type: text/plain;charset=UTF-8` and body `{"v":2,"m":"area_software"}`.
-   - Confirm `DailyCounters` gets a single row for today's UTC date: `YYYY-MM-DD | area_software | 1`.
-3. Send a second identical `POST`.
-   - Confirm the same row increments to `2` (no second row created).
-4. Send a malformed `POST` such as `{"v":2,"m":"=CMD()"}` or `{"v":2,"m":"area_software","extra":"bad"}`.
-   - Confirm it is rejected (`ok: false`) and nothing is written to the sheet.
-5. Delete the synthetic test row from `DailyCounters` before going live.
+1. `GET` the Web App URL: expect `{"ok":true,"status":"collector_active","schemaVersion":2}` (zero sheet contents exposed).
+2. Send `POST` (`Content-Type: text/plain;charset=UTF-8`) with `{"v":2,"m":"area_software"}`: confirm `DailyCounters` adds `YYYY-MM-DD | area_software | 1`.
+3. Send a second identical `POST`: confirm the same row increments to `2`.
+4. Send `POST` with `{"v":2,"m":"ref_github"}`: confirm `Overview` Discovery Observations increases to `1` while **All-Time Interest Actions stays at `2`** (not `3`).
+5. Send malformed `POST`s (`{"v":2,"m":"=CMD()"}`, `{"v":2,"m":"area_software","extra":1}`): confirm rejection (`ok: false`) and no sheet writes.
+6. Delete the synthetic test rows from `DailyCounters` before going live.
 
 ---
 
-## 6. Production Activation (Requires Explicit Human GO LIVE)
+## 7. Production Activation (Requires Explicit Human GO LIVE)
 
 Analytics remains **disabled** in this branch (`AGGREGATE_COLLECTOR_URL = ""` in `analytics.js`).
 
 Only after COULD / Layer 1 review and explicit SHOULD / Human GO LIVE authorization:
 
 1. Paste the deployed Web App URL into `AGGREGATE_COLLECTOR_URL` in `analytics.js`.
-2. Update the "Current release status" callout box in `privacy/index.html` to reflect that optional statistics are now available (opt-in).
-3. Review whether a direct non-LinkedIn privacy contact email should be added to `privacy/index.html`.
+2. Update the "Current release status" callout in `privacy/index.html`.
+3. Confirm whether LinkedIn is sufficient as the privacy contact method or if a direct email should be added.
 4. Merge and verify on `https://terminalcathedral.com/`.
 
 ---
 
-## 7. Known Technical & Privacy Limitations
+## 8. Consent Versioning & Limitations
 
-- **Opaque browser transport (`no-cors`):** Google Apps Script Web Apps redirect `POST` responses and do not return custom CORS preflight headers. The client sends a CORS-safelisted simple `POST` (`mode: "no-cors"`, `credentials: "omit"`, `referrerPolicy: "no-referrer"`). The browser cannot read the HTTP response body; delivery must be verified against `DailyCounters` in controlled tests.
-- **No visitor/IP deduplication:** Because we store zero visitor IDs and zero IP addresses, deliberate fake clicks below the global rate limit (600/min) cannot be perfectly filtered. This is an intentional privacy tradeoff.
-- **Country aggregates unavailable:** GitHub Pages (static) + Google Apps Script (`doPost` does not expose caller IP or geo headers) cannot determine visitor country without adding an IP-processing proxy (such as Cloudflare Workers) or a third-party geolocation SDK. Country statistics are therefore honestly reported as unavailable.
-- **Referrer stripping:** Modern browsers, privacy tools, and mobile apps frequently omit `document.referrer`. Missing referrers are recorded as `ref_direct_or_unknown` rather than falsely labeled "Direct".
+- **Consent versioning (`tc_observation_v2`):** Any legacy `tc_observation = "granted"` or `"denied"` stored from Stages 3C–3E is ignored and never activates v2 analytics.
+- **Intentional actions only:** No automatic page-view counters, JS error telemetry, dialogue progression metrics, or time-on-site tracking.
+- **Opaque browser transport (`no-cors`):** Google Apps Script Web Apps do not return custom CORS preflight headers; the client sends a simple `no-cors` `POST` (`credentials: "omit"`, `referrerPolicy: "no-referrer"`). Delivery must be verified against `DailyCounters` in controlled tests.
+- **Abuse tradeoff:** Without visitor IDs or IP tracking, deliberate fake clicks below the global cap (600/min, 100,000/metric/day) cannot be perfectly deduplicated.
+- **Country aggregates unavailable:** GitHub Pages + Google Apps Script cannot determine visitor country without third-party IP geolocation.
+- **Referrer suppression:** Browsers and apps frequently omit `document.referrer`; missing/withheld referrers are recorded as `ref_unknown` only alongside the first qualifying consented action.

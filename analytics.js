@@ -5,24 +5,29 @@
   }
 
   /*
-   * Stage 3N, Registrar Observation Protocol — privacy-first aggregate click & interest counters.
+   * Stage 3N, Registrar Observation Protocol v2 — privacy-first aggregate interest counters.
    *
    * Guiding principle: "We count what interests people. We don't keep track of people."
    *
-   * Each counted interaction sends a single tiny JSON message containing only a schema version
-   * and an allowlisted metric code: {"v":2,"m":"<code>"}.
-   * Nothing else is sent or stored: no visitor ID, no session ID, no timestamps, no time-on-site
-   * or duration measurements, no device/browser analytics, no IP addresses in our database, no full
-   * URLs, no query parameters, no search terms, and no gameplay data.
+   * Key rules enforced by this client:
+   * - Counts ONLY intentional, user-initiated interactions (no automatic page-view counters,
+   *   no arrival counters, no JS error telemetry, no automatic dialogue progression metrics,
+   *   no routing-error telemetry, no time-on-site or duration tracking).
+   * - Emits at most ONE broad discovery-source observation (hostname category only) in
+   *   conjunction with the first qualifying consented interest action in this page context,
+   *   never on page load or immediately upon consent, and never linked to the interest event.
+   * - Uses versioned consent storage key `tc_observation_v2` ("granted" | "denied").
+   *   Migration policy: legacy `tc_observation` values from Stages 3C-3E are never treated as
+   *   consent for v2; visitors must explicitly consent to v2 before any metric is sent.
+   * - Retains no production in-memory event history buffer and exposes no event log accessor.
+   * - Never calls localStorage.clear() and never touches game save or settings keys.
    *
    * RELEASE SWITCH: AGGREGATE_COLLECTOR_URL is intentionally empty until the site owner deploys
    * the private collector, confirms privacy details, and explicitly authorizes GO LIVE.
-   * While empty, statistics are completely switched off: nothing is sent, nothing is stored, and
-   * the Registrar Observation Protocol panel is never injected into the page.
    */
   var AGGREGATE_COLLECTOR_URL = "";
   var SCHEMA_VERSION = 2;
-  var CONSENT_KEY = "tc_observation";
+  var CONSENT_KEY = "tc_observation_v2";
 
   var runtimeConfig = window.TERMINAL_CATHEDRAL_ANALYTICS_CONFIG || {};
   var config = {
@@ -33,7 +38,6 @@
   };
 
   // Fail closed: a Google Apps Script collector only ever receives messages from the live domain.
-  // Localhost, 127.0.0.1, file:// and preview origins never send to script.google.com.
   var PRODUCTION_ORIGINS = [
     "https://terminalcathedral.com",
     "https://www.terminalcathedral.com"
@@ -70,20 +74,8 @@
     }
   })();
 
-  // ---- Fixed metric allowlist (the ONLY metric codes this client can ever send) ----
-  var ALLOWED_METRICS_LIST = [
-    // Pages (10)
-    "page_home",
-    "page_console",
-    "page_records_index",
-    "page_record_dan_almer_jensen",
-    "page_record_ai_madpakken",
-    "page_record_theme_park_world",
-    "page_record_sandwich_studio",
-    "page_record_the_terminal_cathedral",
-    "page_record_field_note_theme_park_world",
-    "page_record_building_sandwich_studio",
-
+  // ---- Authoritative v2 metric allowlist (49 intentional interest actions + 5 discovery observations = 54) ----
+  var INTEREST_METRICS_LIST = [
     // Homepage sections / areas (7)
     "area_electronics",
     "area_ai",
@@ -132,7 +124,7 @@
     "link_github_profile",
     "link_reddit_profile",
 
-    // Original Registrar Console interactions (18)
+    // Original Registrar Console intentional user actions (9)
     "console_entered",
     "console_album_zero_button",
     "console_album_one_button",
@@ -141,73 +133,43 @@
     "console_link_album_zero",
     "console_link_album_one",
     "console_link_album_zero_visual",
-    "console_link_album_one_visual",
-    "console_passage_passage_intro",
-    "console_passage_sequence_one",
-    "console_passage_sequence_two",
-    "console_passage_sequence_three",
-    "console_passage_sequence_four",
-    "console_passage_sequence_five",
-    "console_passage_track_15_signal",
-    "console_passage_loopback_notice",
-    "console_routing_error",
+    "console_link_album_one_visual"
+  ];
 
-    // Broad discovery sources (5)
+  var REFERRAL_METRICS_LIST = [
     "ref_search",
     "ref_github",
     "ref_social",
     "ref_other_external",
-    "ref_direct_or_unknown",
-
-    // System health (1)
-    "script_error"
+    "ref_unknown"
   ];
 
+  var ALLOWED_METRICS_LIST = INTEREST_METRICS_LIST.concat(REFERRAL_METRICS_LIST);
+
+  var INTEREST_METRICS = Object.create(null);
+  var REFERRAL_METRICS = Object.create(null);
   var ALLOWED_METRICS = Object.create(null);
-  for (var i = 0; i < ALLOWED_METRICS_LIST.length; i += 1) {
-    ALLOWED_METRICS[ALLOWED_METRICS_LIST[i]] = true;
-  }
 
-  // Normalize current page path to an allowlisted page metric (never tracks /archive-probe/ or /privacy/).
-  function resolvePageMetric(pathname) {
-    var path = String(pathname || "/").toLowerCase();
-    path = path.replace(/\/index\.html$/, "/");
-    if (path === "/" || path === "") {
-      return "page_home";
-    }
-    if (path === "/terminal-cathedral" || path === "/terminal-cathedral/") {
-      return "page_console";
-    }
-    if (path === "/records" || path === "/records/") {
-      return "page_records_index";
-    }
-    var recordMap = {
-      "/records/dan-almer-jensen/": "page_record_dan_almer_jensen",
-      "/records/ai-madpakken/": "page_record_ai_madpakken",
-      "/records/theme-park-world/": "page_record_theme_park_world",
-      "/records/sandwich-studio/": "page_record_sandwich_studio",
-      "/records/the-terminal-cathedral/": "page_record_the_terminal_cathedral",
-      "/records/field-note-theme-park-world/": "page_record_field_note_theme_park_world",
-      "/records/building-sandwich-studio/": "page_record_building_sandwich_studio"
-    };
-    var normalized = path.charAt(path.length - 1) === "/" ? path : path + "/";
-    return recordMap[normalized] || "";
+  for (var i = 0; i < INTEREST_METRICS_LIST.length; i += 1) {
+    INTEREST_METRICS[INTEREST_METRICS_LIST[i]] = true;
+    ALLOWED_METRICS[INTEREST_METRICS_LIST[i]] = true;
   }
-
-  var PAGE_METRIC = resolvePageMetric(window.location.pathname);
+  for (var j = 0; j < REFERRAL_METRICS_LIST.length; j += 1) {
+    REFERRAL_METRICS[REFERRAL_METRICS_LIST[j]] = true;
+    ALLOWED_METRICS[REFERRAL_METRICS_LIST[j]] = true;
+  }
 
   // Broad discovery-source classification from document.referrer hostname ONLY.
-  // Never reads URL query strings, full paths, or search terms.
+  // Missing, withheld, or ambiguous referrers are classified as ref_unknown (never falsely "direct").
   function classifyReferrer(referrerStr) {
     if (!referrerStr || typeof referrerStr !== "string") {
-      return "ref_direct_or_unknown";
+      return "ref_unknown";
     }
     var trimmed = referrerStr.trim();
     if (!trimmed) {
-      return "ref_direct_or_unknown";
+      return "ref_unknown";
     }
     var lower = trimmed.toLowerCase();
-    // Handle Android app referrers (e.g., android-app://com.reddit.frontpage/)
     if (lower.indexOf("android-app://") === 0) {
       if (lower.indexOf("googlequicksearchbox") !== -1) {
         return "ref_search";
@@ -222,15 +184,19 @@
     try {
       host = new URL(trimmed).hostname.replace(/\.$/, "").toLowerCase();
     } catch (error) {
-      return "ref_direct_or_unknown";
+      return "ref_unknown";
     }
 
     if (!host) {
-      return "ref_direct_or_unknown";
+      return "ref_unknown";
     }
     // Same-site navigation is not an external discovery source
-    if (host === "terminalcathedral.com" || host === "www.terminalcathedral.com" ||
-        host === "localhost" || host === "127.0.0.1") {
+    if (
+      host === "terminalcathedral.com" ||
+      host === "www.terminalcathedral.com" ||
+      host === "localhost" ||
+      host === "127.0.0.1"
+    ) {
       return "";
     }
     if (host === "github.com" || host.endsWith(".github.com") || host.endsWith(".github.io")) {
@@ -261,7 +227,9 @@
     return "ref_other_external";
   }
 
-  // ---- Backward-compatible event mapping for hub.js and unchanged main.js ----
+  // ---- Intentional-action mappings for hub.js and unchanged main.js ----
+  // Automatic page views, engagement timers, session_end, script errors, dialogue progression,
+  // and routing errors are explicitly NOT mapped and silently ignored.
   var HOME_OUTBOUND_MAP = {
     "ai-madpakken": "link_ai_madpakken_github",
     "theme-park-world": "link_theme_park_world_github",
@@ -286,83 +254,60 @@
     "https://drive.google.com/file/d/1NZ5XlsjbmeYp02UHFX8ljuF6njeNaOde/view?usp=drive_link": "console_link_album_zero_visual"
   };
 
-  function isKnownDialogueNode(nodeId) {
-    var tree = window.REGISTRAR_DIALOGUE ||
-      (typeof REGISTRAR_DIALOGUE !== "undefined" ? REGISTRAR_DIALOGUE : null);
-    return Boolean(tree && Object.prototype.hasOwnProperty.call(tree, nodeId));
+  function isExcludedPath(pathname) {
+    var path = String(pathname || "/").toLowerCase();
+    return path.indexOf("/archive-probe") === 0 || path.indexOf("/privacy") === 0;
   }
+
+  var PAGE_ALLOWED = !isExcludedPath(window.location.pathname);
 
   function mapLegacyEvent(eventName, details) {
     var d = details || {};
-    if (!PAGE_METRIC) {
+    if (!PAGE_ALLOWED) {
       return "";
     }
-    // Time-on-site and engagement timers are explicitly forbidden in Stage 3N.
-    if (eventName === "engaged_10_seconds" || eventName === "session_end") {
+    if (eventName === "hub_destination_select") {
+      if (d.option_kind === "gateway" && typeof d.destination === "string") {
+        var areaCode = "area_" + d.destination;
+        return INTEREST_METRICS[areaCode] ? areaCode : "";
+      }
+      if (d.option_kind === "record_expand" && typeof d.destination === "string") {
+        var recCode = "record_" + d.destination.replace("/", "_").replace(/-/g, "_");
+        return INTEREST_METRICS[recCode] ? recCode : "";
+      }
+      if (d.option_kind === "record_link" && d.destination === "registrar_console") {
+        return "entry_registrar_console";
+      }
       return "";
     }
-    if (eventName === "landing_page_view") {
-      return PAGE_METRIC;
+    if (eventName === "hub_outbound_click" && typeof d.button_id === "string") {
+      var key = d.button_id.replace(/^outbound_/, "");
+      return HOME_OUTBOUND_MAP[key] || "";
     }
-    if (eventName === "js_error") {
-      return "script_error";
-    }
-    if (PAGE_METRIC === "page_home") {
-      if (eventName === "hub_destination_select") {
-        if (d.option_kind === "gateway" && typeof d.destination === "string") {
-          var areaCode = "area_" + d.destination;
-          return ALLOWED_METRICS[areaCode] ? areaCode : "";
-        }
-        if (d.option_kind === "record_expand" && typeof d.destination === "string") {
-          var recCode = "record_" + d.destination.replace("/", "_").replace(/-/g, "_");
-          return ALLOWED_METRICS[recCode] ? recCode : "";
-        }
-        if (d.option_kind === "record_link" && d.destination === "registrar_console") {
-          return "entry_registrar_console";
-        }
+    switch (eventName) {
+      case "registrar_terminal_click":
+        return "console_entered";
+      case "album_zero_click":
+        return "console_album_zero_button";
+      case "album_one_click":
+        return "console_album_one_button";
+      case "terminal_outbound_click":
+        return CONSOLE_LINKS[d.destination] || "";
+      default:
+        // Explicitly ignores landing_page_view, engaged_10_seconds, session_end, js_error,
+        // terminal_node_view, terminal_route_select, and passage_depth_reached.
         return "";
-      }
-      if (eventName === "hub_outbound_click" && typeof d.button_id === "string") {
-        var key = d.button_id.replace(/^outbound_/, "");
-        return HOME_OUTBOUND_MAP[key] || "";
-      }
-      return "";
     }
-    if (PAGE_METRIC === "page_console") {
-      switch (eventName) {
-        case "registrar_terminal_click":
-          return "console_entered";
-        case "album_zero_click":
-          return "console_album_zero_button";
-        case "album_one_click":
-          return "console_album_one_button";
-        case "terminal_outbound_click":
-          return CONSOLE_LINKS[d.destination] || "";
-        case "passage_depth_reached":
-          if (typeof d.depth_marker === "string") {
-            var passageCode = "console_passage_" + d.depth_marker;
-            return ALLOWED_METRICS[passageCode] ? passageCode : "";
-          }
-          return "";
-        case "terminal_route_select":
-          return typeof d.target_node_id === "string" && d.target_node_id && !isKnownDialogueNode(d.target_node_id)
-            ? "console_routing_error"
-            : "";
-        default:
-          return "";
-      }
-    }
-    return "";
   }
 
-  // ---- Consent state (localStorage tc_observation = "granted" | "denied") ----
-  // Written ONLY after the visitor makes an explicit choice. Never stores a visitor ID or timestamp.
+  // ---- Versioned consent state (localStorage tc_observation_v2 = "granted" | "denied") ----
+  // Legacy `tc_observation` is never read as consent for v2.
   function readStoredConsent() {
     try {
       var stored = window.localStorage.getItem(CONSENT_KEY);
       return stored === "granted" || stored === "denied" ? stored : null;
     } catch (error) {
-      return null; // storage blocked or unavailable: stay undecided, never silently enable
+      return null; // storage blocked: stay undecided, never silently enable
     }
   }
 
@@ -376,10 +321,7 @@
   }
 
   var consent = readStoredConsent();
-  var sentLog = [];
-  var pageViewSent = false;
-  var referrerSent = false;
-  var errorSent = false;
+  var referralSent = false;
 
   function isCollectorConfigured() {
     return Boolean(config.collectorUrl);
@@ -410,77 +352,62 @@
     return true;
   }
 
+  function maybeSendReferralOnce() {
+    if (referralSent) {
+      return;
+    }
+    referralSent = true;
+    var refMetric = classifyReferrer(document.referrer);
+    if (refMetric && REFERRAL_METRICS[refMetric]) {
+      sendPayload({ v: SCHEMA_VERSION, m: refMetric });
+    }
+  }
+
   function trackMetric(metricCode) {
-    if (!isGranted()) {
-      return undefined;
+    if (!PAGE_ALLOWED || !isGranted()) {
+      return false;
     }
     if (!config.allowWebdriver && window.navigator && window.navigator.webdriver) {
-      return undefined;
+      return false;
     }
-    if (typeof metricCode !== "string" || !ALLOWED_METRICS[metricCode]) {
-      return undefined;
-    }
-    if (metricCode === "script_error") {
-      if (errorSent) {
-        return undefined;
-      }
-      errorSent = true;
+    // Only intentional interest metrics may be triggered directly; referral observations are
+    // emitted automatically (at most once) alongside the first qualifying consented action.
+    if (typeof metricCode !== "string" || !INTEREST_METRICS[metricCode]) {
+      return false;
     }
 
-    var payload = { v: SCHEMA_VERSION, m: metricCode };
-    sentLog.push(payload);
-    sendPayload(payload);
-    return { v: payload.v, m: payload.m };
+    sendPayload({ v: SCHEMA_VERSION, m: metricCode });
+    maybeSendReferralOnce();
+    return true;
   }
 
   function trackEvent(eventName, eventDetails) {
     if (!isGranted()) {
-      return undefined;
+      return false;
     }
     var metric = mapLegacyEvent(eventName, eventDetails);
     if (!metric) {
-      return undefined;
+      return false;
     }
     return trackMetric(metric);
   }
 
-  function recordInitialArrival() {
-    if (!isGranted() || !PAGE_METRIC) {
-      return;
-    }
-    if (!pageViewSent) {
-      pageViewSent = true;
-      trackMetric(PAGE_METRIC);
-    }
-    if (!referrerSent) {
-      referrerSent = true;
-      var refMetric = classifyReferrer(document.referrer);
-      if (refMetric) {
-        trackMetric(refMetric);
-      }
-    }
-  }
-
   function applyConsent(value) {
     consent = value === "granted" || value === "denied" ? value : null;
-    if (isGranted()) {
-      recordInitialArrival();
-    }
   }
 
   var analyticsApi = {
     schemaVersion: SCHEMA_VERSION,
+    consentKey: CONSENT_KEY,
+    interestMetrics: Object.freeze(INTEREST_METRICS_LIST.slice()),
+    referralMetrics: Object.freeze(REFERRAL_METRICS_LIST.slice()),
     allowedMetrics: Object.freeze(ALLOWED_METRICS_LIST.slice()),
     config: Object.freeze({
       collectorUrl: config.collectorUrl
     }),
-    getEventLog: function () {
-      return sentLog.map(function (p) { return { v: p.v, m: p.m }; });
-    },
     isCollectorConfigured: isCollectorConfigured,
     isAvailable: isCollectorConfigured,
     classifyReferrer: classifyReferrer,
-    resolvePageMetric: resolvePageMetric,
     trackMetric: trackMetric,
     trackEvent: trackEvent,
     getConsent: function () {
@@ -496,16 +423,11 @@
 
   window.TerminalCathedralAnalytics = analyticsApi;
 
-  // Runs only if the visitor already chose YES earlier; otherwise nothing happens until they opt in.
-  recordInitialArrival();
-
   window.addEventListener("pageshow", function (event) {
     if (!event.persisted) {
       return;
     }
-    pageViewSent = false;
-    referrerSent = false;
-    errorSent = false;
+    referralSent = false;
     applyConsent(readStoredConsent());
   });
 
@@ -513,9 +435,5 @@
     if (event.key === CONSENT_KEY || event.key === null) {
       applyConsent(readStoredConsent());
     }
-  });
-
-  window.addEventListener("error", function () {
-    trackMetric("script_error");
   });
 })();
