@@ -519,7 +519,8 @@
       },
       sections: collectGroup(["section"]),
       projectsAndRecords: collectGroup(["record", "project_link"]),
-      contentAndMedia: collectGroup(["content", "console"]),
+      contentAndMedia: collectGroup(["content", "console"]).filter(function (r) { return r.code !== "entry_breach_tool"; }),
+      breachSignals: collectGroup(["content"]).filter(function (r) { return r.code === "entry_breach_tool"; }),
       creatorSignals: collectGroup(["creator"]),
       discovery: collectGroup(["discovery"]),
       weeklyTrend: weeklyTrend,
@@ -594,6 +595,10 @@
       case "content": {
         var c = sumRows(summary.contentAndMedia);
         return { kicker: "CH-04 · MEDIA & CONSOLE", primary: c.display, secondary: "PDF, AUDIO & REGISTRAR CONSOLE" };
+      }
+      case "breach": {
+        var b = sumRows(summary.breachSignals || []);
+        return { kicker: "CH-09 · CATHEDRAL BREACH", primary: b.display, secondary: "BREACH TOOL LAUNCHES · GAMEPLAY NOT TRACKED" };
       }
       case "creator": {
         var cr = sumRows(summary.creatorSignals);
@@ -1568,22 +1573,24 @@
 
     // CH02 WEBSITE ACTIVITY: 2A (Category Share) + 2B (Hub Sections vs Artifacts & Tools)
     if (channelId === "core") {
-      var gSections = 0, gProjects = 0, gContent = 0, gConsole = 0, gCreator = 0;
+      var gSections = 0, gProjects = 0, gContent = 0, gConsole = 0, gBreach = 0, gCreator = 0;
       for (var k = 0; k < METRIC_CATALOG.length; k++) {
         var item = METRIC_CATALOG[k];
         var v = exact(item.code);
-        if (item.group === "section") gSections += v;
+        if (item.code === "entry_breach_tool") gBreach += v;
+        else if (item.group === "section") gSections += v;
         else if (item.group === "record" || item.group === "project_link") gProjects += v;
         else if (item.group === "content") gContent += v;
         else if (item.group === "console") gConsole += v;
         else if (item.group === "creator") gCreator += v;
       }
-      var totalInt = gSections + gProjects + gContent + gConsole + gCreator;
+      var totalInt = gSections + gProjects + gContent + gConsole + gBreach + gCreator;
       var catRows = [
         { label: "HUB SECTIONS", count: gSections },
         { label: "PROJECTS & LINKS", count: gProjects },
-        { label: "MEDIA & PORTALS", count: gContent },
+        { label: "MUSIC & MEDIA", count: gContent },
         { label: "CONSOLE CLICKS", count: gConsole },
+        { label: "CATHEDRAL BREACH", count: gBreach },
         { label: "CREATOR LINKS", count: gCreator }
       ].filter(function (r) { return r.count > 0; }).sort(function (a, b) { return b.count - a.count; });
 
@@ -1604,7 +1611,7 @@
       }
 
       // 2B: Hub Sections (7) vs Deeper Artifact Actions (42) - strict non-overlapping partition
-      var deeperActions = gProjects + gContent + gConsole + gCreator;
+      var deeperActions = gProjects + gContent + gConsole + gBreach + gCreator;
       if (totalInt >= 25 && gSections > 0 && deeperActions > 0) {
         var ratioStr = (deeperActions / gSections).toFixed(1) + "X";
         views.push({
@@ -1769,19 +1776,20 @@
       return views;
     }
 
-    // CH05 MUSIC & INTERACTIVE EXPERIENCES: 5A (Action Types) + 5B (Album Zero vs One) + 5C (Console vs Breach)
+    // CH05 MUSIC & INTERACTIVE EXPERIENCES: 5A (Action Types) + 5B (Album Zero vs One) + 5C (Console Signals)
+    // Note: entry_breach_tool moved cleanly to CH09 Cathedral Breach (zero duplication!)
     if (channelId === "content") {
-      // 5A: Strict non-overlapping partition of the 8 content metrics
+      // 5A: Strict non-overlapping partition of the 7 non-breach content metrics
       var mAudio = sumCodes(["action_audio_albums_play", "action_audio_case_study_play"]);
       var mRead = exact("action_case_study_pdf_read");
       var mDownload = sumCodes(["action_case_study_pdf_download", "action_audio_albums_download", "action_audio_case_study_download"]);
-      var mPortal = sumCodes(["entry_registrar_console", "entry_breach_tool"]);
-      var mTot = mAudio + mRead + mDownload + mPortal;
+      var mConsoleEntry = exact("entry_registrar_console");
+      var mTot = mAudio + mRead + mDownload + mConsoleEntry;
       var mRows = [
         { label: "AUDIO PLAYS", count: mAudio },
         { label: "PDF READS", count: mRead },
         { label: "FILE SAVES", count: mDownload },
-        { label: "TOOL LAUNCHES", count: mPortal }
+        { label: "CONSOLE ENTRY", count: mConsoleEntry }
       ].filter(function (r) { return r.count > 0; }).sort(function (a, b) { return b.count - a.count; });
 
       if (mTot >= 12 && mRows.length >= 2) {
@@ -1791,7 +1799,7 @@
           chartType: "ranked_bars",
           title: "ACTION TYPES",
           primary: mTot + " ACTIONS",
-          contextLine: "MEDIA & PORTAL BREAKDOWN",
+          contextLine: "MEDIA & CONSOLE BREAKDOWN",
           rows: mRows.slice(0, 3).map(function (r) {
             return { label: r.label, value: pct(r.count, mTot) + "% (" + r.count + ")", frac: Math.max(0.10, r.count / mRows[0].count) };
           })
@@ -1817,10 +1825,14 @@
         });
       }
 
-      // 5C: Interactive Portals (Registrar Console vs Breach Tool + top console click)
+      // 5C: Registrar Console Signals (launches vs internal console actions; Breach moved to CH09)
       var pConsole = exact("entry_registrar_console");
-      var pBreach = exact("entry_breach_tool");
-      if ((pConsole + pBreach) >= 6) {
+      var pConsoleInternal = sumCodes([
+        "console_album_zero_button", "console_album_one_button", "console_link_source_materials",
+        "console_link_keeper", "console_link_album_zero", "console_link_album_one",
+        "console_link_album_zero_visual", "console_link_album_one_visual"
+      ]);
+      if ((pConsole + pConsoleInternal) >= 6) {
         var consoleExtras = [
           { label: "SOURCE MAT.", count: exact("console_link_source_materials") },
           { label: "KEEPER LINK", count: exact("console_link_keeper") },
@@ -1829,19 +1841,41 @@
         ].sort(function (a, b) { return b.count - a.count; });
         var foot = consoleExtras[0].count > 0
           ? ("TOP IN CONSOLE: " + consoleExtras[0].label + " (" + consoleExtras[0].count + ")")
-          : "BREACH GAMEPLAY NEVER TRACKED";
+          : "REGISTRAR CONSOLE CLICKS";
         views.push({
           id: "interactive_portals",
           kind: "detail",
           chartType: "split_compare",
-          title: "CONSOLE VS BREACH",
-          primary: pConsole + " VS " + pBreach,
-          contextLine: "INTERACTIVE LAUNCH CLICKS",
-          leftLabel: "CONSOLE",
+          title: "CONSOLE SIGNALS",
+          primary: pConsole + " / " + pConsoleInternal,
+          contextLine: "LAUNCHES VS CONSOLE CLICKS",
+          leftLabel: "LAUNCHES",
           leftVal: pConsole,
-          rightLabel: "BREACH TOOL",
-          rightVal: pBreach,
+          rightLabel: "IN-CONSOLE",
+          rightVal: pConsoleInternal,
           footnote: foot
+        });
+      }
+      return views;
+    }
+
+    // CH09 CATHEDRAL BREACH: dedicated channel for entry_breach_tool (prepared for future gameplay detail views)
+    if (channelId === "breach") {
+      var bLaunches = exact("entry_breach_tool");
+      var cLaunches = exact("entry_registrar_console");
+      if ((bLaunches + cLaunches) >= 6) {
+        views.push({
+          id: "breach_vs_console",
+          kind: "detail",
+          chartType: "split_compare",
+          title: "BREACH VS CONSOLE",
+          primary: bLaunches + " VS " + cLaunches,
+          contextLine: "INTERACTIVE TOOL LAUNCH CLICKS",
+          leftLabel: "BREACH TOOL",
+          leftVal: bLaunches,
+          rightLabel: "CONSOLE",
+          rightVal: cLaunches,
+          footnote: "LAUNCH CLICKS · GAMEPLAY NOT TRACKED"
         });
       }
       return views;

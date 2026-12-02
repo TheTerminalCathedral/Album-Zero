@@ -310,9 +310,9 @@
 
     if (view.id === "index") {
       return {
-        code: "TOPICS", title: "ALL TOPICS", shortTitle: "ALL TOPICS", primary: "8 TOPICS",
+        code: "TOPICS", title: "ALL TOPICS", shortTitle: "ALL TOPICS", primary: "9 TOPICS",
         contextLine: "CHOOSE A SECTOR",
-        sub: badge, detailLines: ["SELECT ANY TOPIC", "2 SECTORS UNASSEMBLED"], bars: [],
+        sub: badge, detailLines: ["SELECT ANY TOPIC", "1 SECTOR UNASSEMBLED"], bars: [],
         detailViews: detailViews, activeDetailIndex: 0, activeDetail: null
       };
     }
@@ -366,6 +366,7 @@
     else if (view.id === "creator") contextLine = "EXTERNAL LINK CLICKS";
     else if (view.id === "discovery") contextLine = "DISCOVERY SOURCES";
     else if (view.id === "docs") contextLine = "OPEN & ANONYMOUS";
+    else if (view.id === "breach") contextLine = "BREACH TOOL LAUNCHES";
 
     var detailLines = [];
     var bars = [];
@@ -378,8 +379,13 @@
         : view.id === "content" ? summary.contentAndMedia
         : view.id === "creator" ? summary.creatorSignals
         : view.id === "discovery" ? summary.discovery
+        : view.id === "breach" ? summary.breachSignals
         : null;
-      if (rows) {
+      if (view.id === "breach") {
+        var bEntry = (summary.breachSignals && summary.breachSignals[0]) || { exactSum: 0, suppressedWeeks: 0 };
+        detailLines.push("LAUNCH CLICKS : " + formatCompactRowValue(bEntry));
+        detailLines.push("IN-GAME PLAY NOT TRACKED");
+      } else if (rows) {
         var maxRowVal = 1;
         for (var mv = 0; mv < Math.min(3, rows.length); mv++) {
           if ((rows[mv].exactSum || 0) > maxRowVal) maxRowVal = rows[mv].exactSum;
@@ -509,12 +515,16 @@
       pxRect(ctx, bx - med * 1.2, by - med * 1.2, med * 2.4, med * 2.4, b % 2 === 0 ? P.goldBright : P.steelLight);
       pxRect(ctx, bx - fine * 0.5, by - fine * 0.5, fine, fine, P.black);
     }
-    // Subtle dashed indicators for the 2 intentionally unassembled fictional sectors (left & right equator)
-    // Whenever left/right radial controls are active (CH01 scales or unlocked CH02..08 detail views), those sectors host them!
+    // Subtle dashed indicator for remaining unassembled fictional sector(s):
+    // On ALL TOPICS, 9 of 10 sectors are assembled (09 Cathedral Breach activated!), leaving 1 final unassembled sector (162..198 deg).
     var hasEqControls = layout.controls.some(function (c) { return Boolean(c.isResolutionControl || c.isDetailControl); });
     if (!hasEqControls) {
-      drawPixelArc(ctx, coreCx, coreCy, w * 0.354, -18 * DEG, 18 * DEG, fine, P.goldDim, 10);
-      drawPixelArc(ctx, coreCx, coreCy, w * 0.354, 162 * DEG, 198 * DEG, fine, P.goldDim, 10);
+      if (view.id === "index") {
+        drawPixelArc(ctx, coreCx, coreCy, w * 0.354, 162 * DEG, 198 * DEG, fine, P.goldDim, 10);
+      } else {
+        drawPixelArc(ctx, coreCx, coreCy, w * 0.354, -18 * DEG, 18 * DEG, fine, P.goldDim, 10);
+        drawPixelArc(ctx, coreCx, coreCy, w * 0.354, 162 * DEG, 198 * DEG, fine, P.goldDim, 10);
+      }
     }
 
     // 3. Real Published Weekly Histogram Bars on outer core ring of 01 Activity Over Time

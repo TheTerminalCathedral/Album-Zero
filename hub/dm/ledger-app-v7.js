@@ -74,9 +74,27 @@
   var pendingOrigin = [0.5, 0.5];
   var glimpseTimer = null;
   var glimpseSafetyTimer = null;
-  var GLIMPSE_HOLD_AFTER_CONVERGE_MS = 480; // ~50% faster fleeting hold if fully settled early
-  var GLIMPSE_ENTRANCE_MS = 1550; // ~50% faster fleeting entrance glimpse (unstable manifestation)
-  var GLIMPSE_CHANNEL_MS = 760; // Faster procedural Cathedral manifestation during main channel switches
+  var GLIMPSE_HOLD_AFTER_CONVERGE_MS = 420;
+  var GLIMPSE_ENTRANCE_MS = 1550; // Approved fleeting entrance duration (more unstable, incomplete convergence)
+  var GLIMPSE_CHANNEL_MS = 550; // Snappy 0.55s procedural manifestation on main channel transitions
+  // Independently tunable manifestation presets (entrance vs main channel transitions)
+  var MANIFESTATION_PRESETS = {
+    entrance: {
+      durationMs: GLIMPSE_ENTRANCE_MS,
+      instability: 0.94,
+      rgbSpread: 1.38,
+      speedMultiplier: 1.50,
+      holdAfterConvergeMs: GLIMPSE_HOLD_AFTER_CONVERGE_MS
+    },
+    channel: {
+      durationMs: GLIMPSE_CHANNEL_MS,
+      instability: 0.82,
+      rgbSpread: 1.00,
+      speedMultiplier: 2.55,
+      holdAfterConvergeMs: 180
+    }
+  };
+  var userDisabledMotion = false;
   var entranceGlimpseSeed = null;
   var lastGlimpseSeed = null;
   var glimpseSeedSeq = 0;
@@ -433,7 +451,8 @@
       { code: "04", title: "Projects & Records", desc: "Consented opens of specific projects, software, and archive records.", rows: currentSummary.projectsAndRecords },
       { code: "05", title: "Music & Interactive Experiences", desc: "Audio plays, document reads, downloads, and interactive console sessions.", rows: currentSummary.contentAndMedia },
       { code: "06", title: "Creator Links", desc: "Consented clicks on Dan's external profile and contact links.", rows: currentSummary.creatorSignals },
-      { code: "07", title: "How People Found Us", desc: "Broad referring category on first consented action (never stores full URLs).", rows: currentSummary.discovery }
+      { code: "07", title: "How People Found Us", desc: "Broad referring category on first consented action (never stores full URLs).", rows: currentSummary.discovery },
+      { code: "09", title: "Cathedral Breach", desc: "Consented launches of DAJ Cathedral Breach Tool (in-game play is never tracked).", rows: currentSummary.breachSignals }
     ];
 
     for (var c = 0; c < channelDefs.length; c++) {
@@ -504,16 +523,15 @@
     isGlimpseConverged = true;
     clearGlimpseTimer();
     var myTok = glimpseToken;
-    var holdMs = glimpseMode === "channel" ? 240 : GLIMPSE_HOLD_AFTER_CONVERGE_MS;
+    var preset = MANIFESTATION_PRESETS[glimpseMode] || MANIFESTATION_PRESETS.entrance;
     glimpseTimer = window.setTimeout(function () {
       if (myTok === glimpseToken) finishGlimpseToLedger();
-    }, holdMs);
+    }, preset.holdAfterConvergeMs);
   }
 
   /**
-   * Starts a fleeting, physically unstable procedural Cathedral manifestation:
-   *   - mode === "entrance": initial CRT/Breach emergence (~1.55s, speed 1.65x, instability 0.78)
-   *   - mode === "channel": main channel switch (~0.76s, speed 2.15x, instability 0.82, fresh seed every switch)
+   * Starts a fleeting, physically unstable procedural Cathedral manifestation using
+   * independent entrance vs main-channel presets.
    * Interruption-safe: any rapid switch cancels previous timers with zero queued animations.
    */
   function startProceduralManifestation(modeKind, targetViewIdx, ox, oy) {
@@ -532,6 +550,7 @@
     var budget = Math.min(renderer.maxParticles || prof.particleCount || 16000, prof.particleCount || 16000);
 
     var isEntrance = (modeKind === "entrance");
+    var preset = isEntrance ? MANIFESTATION_PRESETS.entrance : MANIFESTATION_PRESETS.channel;
     var seed = isEntrance ? resolveEntranceGlimpseSeed() : generateFreshTransientSeed();
     lastGlimpseSeed = seed;
 
@@ -551,18 +570,18 @@
       forceFreshStartup: isEntrance,
       startupMode: isEntrance ? (enteredViaCrt ? "crt" : "concord") : undefined,
       unstableManifestation: true,
-      instability: isEntrance ? 0.78 : 0.82,
-      speedMultiplier: isEntrance ? 1.65 : 2.15
+      instability: preset.instability,
+      rgbSpread: preset.rgbSpread,
+      speedMultiplier: preset.speedMultiplier
     });
 
     if (isEntrance) {
       announce("Native structure unresolved. Engaging local interpretive reconstruction.");
     }
 
-    var durationMs = isEntrance ? GLIMPSE_ENTRANCE_MS : GLIMPSE_CHANNEL_MS;
     glimpseSafetyTimer = window.setTimeout(function () {
       if (myTok === glimpseToken) finishGlimpseToLedger();
-    }, durationMs);
+    }, preset.durationMs);
     return true;
   }
 
@@ -696,22 +715,39 @@
       btnSensors.hidden = false;
       syncSensorButtonUi();
 
-      // On Android / non-iOS browsers in a Secure Context where requestPermission() is not required,
-      // start listening automatically; MOTION: ON appears ONLY once real numeric sensor data arrives.
+      // Enable local motion by default on supported smartphones:
+      // 1. Where explicit permission is not required (Android/Chrome), activate immediately on load.
+      // 2. Where explicit browser permission is required (iOS Safari), request on first user gesture
+      //    unless the visitor explicitly toggled MOTION: OFF.
       if (caps.isSecureContext && !caps.requiresExplicitPermission) {
         sensorCtrl.requestAndEnable().then(function () {
           syncSensorButtonUi();
           updateDiagOverlay();
         });
+      } else if (caps.isSecureContext && caps.requiresExplicitPermission && canvasEl) {
+        var onFirstGesture = function () {
+          canvasEl.removeEventListener("pointerdown", onFirstGesture);
+          if (userDisabledMotion || reducedMotion || !sensorCtrl) return;
+          var stNow = sensorCtrl.getState();
+          if (stNow === "IDLE" || stNow === "SUSPENDED") {
+            sensorCtrl.requestAndEnable().then(function () {
+              syncSensorButtonUi();
+              updateDiagOverlay();
+            });
+          }
+        };
+        canvasEl.addEventListener("pointerdown", onFirstGesture, { passive: true });
       }
 
       btnSensors.addEventListener("click", function () {
         var curSt = sensorCtrl.getState();
         if (curSt === "ACTIVE" || curSt === "LISTENING") {
+          userDisabledMotion = true;
           sensorCtrl.disable();
           syncSensorButtonUi();
           updateDiagOverlay();
         } else {
+          userDisabledMotion = false;
           sensorCtrl.requestAndEnable().then(function () {
             syncSensorButtonUi();
             updateDiagOverlay();

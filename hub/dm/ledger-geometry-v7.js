@@ -28,7 +28,7 @@
     emberBright: "#F5B36E"
   };
 
-  // Canonical 8 Ledger channels (01 Activity Over Time promoted to default entry) + auxiliary All Topics view
+  // Canonical 9 Ledger channels (01 Activity Over Time default + 09 Cathedral Breach activated!) + auxiliary All Topics view
   var CHANNEL_VIEWS = [
     { id: "history", index: 0, code: "01", title: "ACTIVITY OVER TIME", shortTitle: "TIMELINE", accent: PALETTE.emberBright },
     { id: "core", index: 1, code: "02", title: "WEBSITE ACTIVITY", shortTitle: "ACTIVITY", accent: PALETTE.concordBright },
@@ -38,7 +38,8 @@
     { id: "creator", index: 5, code: "06", title: "CREATOR LINKS", shortTitle: "CREATOR", accent: PALETTE.emberBright },
     { id: "discovery", index: 6, code: "07", title: "HOW PEOPLE FOUND US", shortTitle: "FOUND US", accent: PALETTE.concordBright },
     { id: "docs", index: 7, code: "08", title: "HOW THIS WORKS", shortTitle: "HOW IT WORKS", accent: PALETTE.goldBright },
-    { id: "index", index: 8, code: "TOPICS", title: "ALL TOPICS", shortTitle: "ALL TOPICS", auxiliary: true, accent: PALETTE.concordBright }
+    { id: "breach", index: 8, code: "09", title: "CATHEDRAL BREACH", shortTitle: "BREACH", accent: PALETTE.emberBright },
+    { id: "index", index: 9, code: "TOPICS", title: "ALL TOPICS", shortTitle: "ALL TOPICS", auxiliary: true, accent: PALETTE.concordBright }
   ];
 
   function getControlsForView(viewIndex) {
@@ -47,12 +48,12 @@
       return [
         { id: "nav-activity", lines: ["WEBSITE", "ACTIVITY"], ariaLabel: "Open 02 Website Activity", action: "channel", targetView: 1, accent: PALETTE.concordBright },
         { id: "nav-records", lines: ["PROJECTS", "& RECORDS"], ariaLabel: "Open 04 Projects & Records", action: "channel", targetView: 3, accent: PALETTE.goldBright },
-        { id: "nav-index", lines: ["ALL", "TOPICS"], ariaLabel: "Open All Topics auxiliary view", action: "channel", targetView: 8, accent: PALETTE.concordBright },
+        { id: "nav-index", lines: ["ALL", "TOPICS"], ariaLabel: "Open All Topics auxiliary view", action: "channel", targetView: 9, accent: PALETTE.concordBright },
         { id: "exit-surface", lines: ["RETURN", "TO SITE"], ariaLabel: "Disconnect and return to ordinary website", action: "exit", accent: PALETTE.goldBright, isExit: true }
       ];
     }
-    if (viewIndex === 8) {
-      // ALL TOPICS (auxiliary view, not a 9th channel): direct access to topics + Return
+    if (viewIndex === 9) {
+      // ALL TOPICS (9 assembled sectors out of 10 -> 1 final unassembled fictional sector preserved intact!)
       return [
         { id: "ch-core", lines: ["02", "ACTIVITY"], ariaLabel: "Open 02 Website Activity", action: "channel", targetView: 1, accent: PALETTE.concordBright },
         { id: "ch-sections", lines: ["03", "EXPLORE"], ariaLabel: "Open 03 Explore the Website", action: "channel", targetView: 2, accent: PALETTE.goldBright },
@@ -61,7 +62,8 @@
         { id: "ch-creator", lines: ["06", "CREATOR"], ariaLabel: "Open 06 Creator Links", action: "channel", targetView: 5, accent: PALETTE.emberBright },
         { id: "ch-discovery", lines: ["07", "FOUND US"], ariaLabel: "Open 07 How People Found Us", action: "channel", targetView: 6, accent: PALETTE.concordBright },
         { id: "ch-docs", lines: ["08", "HOW IT WORKS"], ariaLabel: "Open 08 How This Works", action: "channel", targetView: 7, accent: PALETTE.goldBright },
-        { id: "exit-surface", lines: ["RETURN", "TO SITE"], ariaLabel: "Disconnect and return to ordinary website", action: "exit", accent: PALETTE.emberBright, isExit: true }
+        { id: "ch-breach", lines: ["09", "BREACH"], ariaLabel: "Open 09 Cathedral Breach", action: "channel", targetView: 8, accent: PALETTE.emberBright },
+        { id: "exit-surface", lines: ["RETURN", "TO SITE"], ariaLabel: "Disconnect and return to ordinary website", action: "exit", accent: PALETTE.goldBright, isExit: true }
       ];
     }
     if (viewIndex === 7) {
@@ -73,9 +75,9 @@
         { id: "exit-surface", lines: ["RETURN", "TO SITE"], ariaLabel: "Disconnect and return to ordinary website", action: "exit", accent: PALETTE.goldBright, isExit: true }
       ];
     }
-    // Contextual data topics (02..07): Previous / Next Topic + 01 Timeline + Return to Site
-    var prevIdx = viewIndex === 1 ? 7 : viewIndex - 1;
-    var nextIdx = viewIndex === 7 ? 1 : viewIndex + 1;
+    // Contextual data topics (02..07 & 09): Previous / Next Topic + 01 Timeline + Return to Site
+    var prevIdx = viewIndex === 1 ? 8 : viewIndex - 1;
+    var nextIdx = viewIndex === 8 ? 1 : viewIndex + 1;
     return [
       { id: "nav-prev", lines: ["PREV", CHANNEL_VIEWS[prevIdx].shortTitle], ariaLabel: "Previous topic: " + CHANNEL_VIEWS[prevIdx].title, action: "channel", targetView: prevIdx, accent: PALETTE.goldBright },
       { id: "nav-next", lines: ["NEXT", CHANNEL_VIEWS[nextIdx].shortTitle], ariaLabel: "Next topic: " + CHANNEL_VIEWS[nextIdx].title, action: "channel", targetView: nextIdx, accent: PALETTE.emberBright },
@@ -109,14 +111,14 @@
     var coreCy = 0.5;
     var coreR = isCompactTouch ? 0.240 : 0.242;
 
-    if (ctrls.length === 8) {
-      // 8-sector Cathedral ring with 2 intentionally unassembled fictional sectors
+    if (ctrls.length >= 8) {
+      // 10-sector Cathedral ring: 9 assembled sectors (02..09 + Return) with 1 final intentionally unassembled sector!
       var stepDeg = 36;
       var baseDeg = -162;
       var rMin8 = isCompactTouch ? 0.270 : 0.274;
       var rMax8 = isCompactTouch ? 0.454 : 0.442;
       var rMid8 = (rMin8 + rMax8) * 0.5;
-      for (var k = 0; k < 8; k++) {
+      for (var k = 0; k < ctrls.length; k++) {
         var a0 = baseDeg + k * stepDeg + 3;
         var a1 = baseDeg + (k + 1) * stepDeg - 3;
         var aMid = ((a0 + a1) * 0.5) * DEG;

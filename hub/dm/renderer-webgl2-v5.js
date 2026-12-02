@@ -168,16 +168,17 @@
       // Physical Cathedral manifestation instability: small localized fragments briefly slip out
       // of alignment and reconverge organically (pure particle physics, zero screen-space glitch!)
       if (u_instability > 0.05) {
-        vec2 patchCell = floor(pos * 18.0);
-        float patchWave = hashNoise(patchCell + vec2(floor(u_time * 5.2), 3.7));
-        float pxPhase = hashNoise(floor(pos * 140.0) + vec2(floor(u_time * 8.5), 7.1));
-        if (patchWave < (0.24 * u_instability) && pxPhase < (0.58 * u_instability)) {
+        vec2 patchCell = floor(pos * 16.0);
+        float patchWave = hashNoise(patchCell + vec2(floor(u_time * 5.8), 3.7));
+        float pxPhase = hashNoise(floor(pos * 140.0) + vec2(floor(u_time * 9.0), 7.1));
+        float extraOpen = u_instability > 0.85 ? (u_instability - 0.85) * 1.4 : 0.0;
+        if (patchWave < (0.26 * u_instability + extraOpen) && pxPhase < (0.62 * u_instability + extraOpen)) {
           stateFlag = 0.0;
           pulse = -1.0;
           vec2 dcI = pos - vec2(0.5);
           vec2 tangI = vec2(-dcI.y, dcI.x) / (length(dcI) + 0.04);
           vec2 jVec = vec2(hashNoise(pos * 97.3 + u_time) - 0.5, hashNoise(pos * 131.7 - u_time) - 0.5);
-          vel = jVec * (0.24 * u_instability) + tangI * (0.14 * u_swirlDir * u_instability);
+          vel = jVec * (0.28 * u_instability) + tangI * (0.16 * u_swirlDir * u_instability);
           v_pos = pos;
           v_vel = vel;
           v_state = vec2(pulse, stateFlag);
@@ -422,6 +423,7 @@
   uniform float u_glowLuminosity;
   uniform float u_colorVariation;
   uniform float u_instability;
+  uniform float u_rgbSpread;
 
   out vec3 v_col;
   out float v_alpha;
@@ -465,7 +467,7 @@
 
     vec2 drawPos = a_pos;
     if (u_instability > 0.05) {
-      float chShift = (float(ch) - 1.0) * 0.0024 * u_instability;
+      float chShift = (float(ch) - 1.0) * 0.0028 * u_instability * max(0.5, u_rgbSpread);
       drawPos += vec2(chShift, -chShift * 0.55);
     }
     vec2 clip = vec2(drawPos.x * 2.0 - 1.0, 1.0 - drawPos.y * 2.0);
@@ -607,6 +609,7 @@
     var detailMode = false;
     var detailRadius = 0.242;
     var instabilityAmt = 0;
+    var rgbSpreadAmt = 1.0;
     var simSpeedBoost = 1.0;
 
     var readIdx = 0;
@@ -926,7 +929,8 @@
 
       if (triggerDisruption) {
         instabilityAmt = tOpts.unstableManifestation ? Math.max(0, Math.min(1.0, Number(tOpts.instability != null ? tOpts.instability : 0.78))) : 0;
-        simSpeedBoost = Number.isFinite(tOpts.speedMultiplier) ? Math.max(0.5, Math.min(3.0, tOpts.speedMultiplier)) : 1.0;
+        rgbSpreadAmt = Number.isFinite(tOpts.rgbSpread) ? Math.max(0.5, Math.min(2.5, tOpts.rgbSpread)) : 1.0;
+        simSpeedBoost = Number.isFinite(tOpts.speedMultiplier) ? Math.max(0.5, Math.min(3.5, tOpts.speedMultiplier)) : 1.0;
         var isCoreDetail = Boolean(tOpts.transitionStyle === "core_detail" && hadPrev && prevBaked);
         detailMode = isCoreDetail;
         if (isCoreDetail && Number.isFinite(tOpts.coreRadius)) {
@@ -1265,6 +1269,7 @@
         gl.uniform1f(gl.getUniformLocation(drawProg, "u_glowLuminosity"), params.glowLuminosity);
         gl.uniform1f(gl.getUniformLocation(drawProg, "u_colorVariation"), params.colorVariation);
         gl.uniform1f(gl.getUniformLocation(drawProg, "u_instability"), reducedMotion ? 0.0 : instabilityAmt);
+        gl.uniform1f(gl.getUniformLocation(drawProg, "u_rgbSpread"), reducedMotion ? 1.0 : rgbSpreadAmt);
         gl.bindVertexArray(drawVaos[readIdx]);
         gl.drawArrays(gl.POINTS, 0, activeCount);
         gl.bindVertexArray(null);

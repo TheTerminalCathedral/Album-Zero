@@ -224,11 +224,16 @@ test("V7-4. Strict sensor lifecycle detachment & adaptive 8-channel Ledger geome
   assert.equal(sc.isListenerAttached(), false);
   sc.destroy();
 
-  // Adaptive geometry covers all 8 canonical channels + Channel Index
-  assert.equal(G.CHANNEL_VIEWS.length, 9);
+  // Adaptive geometry covers all 9 canonical channels (01..09) + Channel Index (TOPICS)
+  assert.equal(G.CHANNEL_VIEWS.length, 10);
   assert.equal(G.CHANNEL_VIEWS[0].id, "history");
   assert.equal(G.CHANNEL_VIEWS[0].code, "01");
   assert.equal(G.CHANNEL_VIEWS[0].title, "ACTIVITY OVER TIME");
+  assert.equal(G.CHANNEL_VIEWS[8].id, "breach");
+  assert.equal(G.CHANNEL_VIEWS[8].code, "09");
+  assert.equal(G.CHANNEL_VIEWS[8].title, "CATHEDRAL BREACH");
+  const topicsLayout = G.buildPhysicalLayout(9, "desktop", 960, 960);
+  assert.equal(topicsLayout.controls.length, 9, "ALL TOPICS activates 9 of 10 sectors (leaving 1 final unassembled sector)");
   const deskCore = G.buildPhysicalLayout(0, "desktop", 960, 960);
   assert.equal(deskCore.mode, "desktop");
   assert.equal(deskCore.controls.length, 6, "01 Activity Over Time has 4 primary arcs + 2 equatorial radial scale controls");
@@ -532,8 +537,8 @@ test("V7-6. [Integrated Runtime] Actual ledger-app-v7.js loads synthetic data, b
   assert.equal(h.runtime.getStatus().synthetic, true);
   assert.ok(h.runtime.getCurrentSummary().overview.weeksPublished >= 4);
 
-  // Verify ALL 8 canonical channels (0..7) + auxiliary All Topics (8) bake cleanly with approved human-readable titles
-  const expectedCodes = ["01", "02", "03", "04", "05", "06", "07", "08", "TOPICS"];
+  // Verify ALL 9 canonical channels (0..8) + auxiliary All Topics (9) bake cleanly with approved human-readable titles
+  const expectedCodes = ["01", "02", "03", "04", "05", "06", "07", "08", "09", "TOPICS"];
   for (let v = 0; v < expectedCodes.length; v++) {
     h.runtime.navigateToChannel(v);
     const baked = h.runtime.getLastBaked();
@@ -1319,8 +1324,34 @@ test("V7-17. [Procedural Cathedral Glimpse] Lore boot lines, multi-seed procedur
   const appSrc = fs.readFileSync(path.join(REPO_ROOT, "hub/dm/ledger-app-v7.js"), "utf8");
   const glSrc = fs.readFileSync(path.join(REPO_ROOT, "hub/dm/renderer-webgl2-v5.js"), "utf8");
   assert.match(glSrc, /uniform float u_instability;/, "WebGL2 shaders must implement physical u_instability particle dynamics");
-  assert.match(appSrc, /GLIMPSE_ENTRANCE_MS\s*=\s*1550/, "Entrance glimpse must be ~50% faster (fleeting ~1.55s)");
-  assert.match(appSrc, /GLIMPSE_CHANNEL_MS\s*=\s*760/, "Main channel manifestation must be noticeably faster than initial entrance");
+  assert.match(appSrc, /GLIMPSE_ENTRANCE_MS\s*=\s*1550/, "Entrance glimpse must preserve 1.55s fleeting duration");
+  assert.match(appSrc, /GLIMPSE_CHANNEL_MS\s*=\s*550/, "Main channel manifestation must be ~0.55s");
+  assert.match(appSrc, /MANIFESTATION_PRESETS/, "Entrance and channel presets must be independently tunable");
+  assert.match(glSrc, /uniform float u_rgbSpread;/, "WebGL2 must support tunable physical RGB spread");
+  assert.match(appSrc, /userDisabledMotion/, "Mobile motion must enable by default on gesture while respecting explicit user OFF");
+
+  // 5. Channel 09 Cathedral Breach owns entry_breach_tool exclusively (zero duplication in Music & Experiences!)
+  const L = ctx.CathedralLedger;
+  const breachSum = L.summarizeLedger({
+    schema_version: 2,
+    ledger_kind: "public_observation_ledger",
+    small_count_threshold: 1,
+    published_at: "2026-12-02T10:00:00.000Z",
+    weeks: {
+      "2026-11-30": {
+        week_start: "2026-11-30",
+        interest: { entry_breach_tool: 7, entry_registrar_console: 5 },
+        discovery: {}
+      }
+    }
+  });
+  assert.equal(breachSum.breachSignals.length, 1);
+  assert.equal(breachSum.breachSignals[0].code, "entry_breach_tool");
+  assert.equal(breachSum.breachSignals[0].exactSum, 7);
+  assert.equal(breachSum.contentAndMedia.some((r) => r.code === "entry_breach_tool"), false, "entry_breach_tool must NOT be duplicated in CH05 contentAndMedia");
+  assert.equal(breachSum.overview.interestKnownTotal, 12, "Total interest count must stay exact without duplication");
+  const ch09Views = L.buildChannelDetailViews("breach", breachSum, { state: "ready" });
+  assert.deepEqual(Array.from(ch09Views, (v) => v.id), ["overview", "breach_vs_console"]);
 
   const crtH = createIntegratedRuntimeHarness({ search: "?fixture=synthetic&seed=424242", hash: "#crt-enter", width: 412, height: 915 });
   await crtH.runtime.readyPromise;
