@@ -1528,103 +1528,137 @@ html.observation-open .site-shell {
 
 @media (max-width: 759px) {
   .observation {
-    right: max(0.85rem, env(safe-area-inset-right, 0px));
-    left: max(0.85rem, env(safe-area-inset-left, 0px));
-    bottom: max(0.85rem, env(safe-area-inset-bottom, 0px));
+    right: max(0.75rem, env(safe-area-inset-right, 0px));
+    left: max(0.75rem, env(safe-area-inset-left, 0px));
+    bottom: max(0.75rem, env(safe-area-inset-bottom, 0px));
     width: auto;
     max-height: 68vh;
     max-height: min(68dvh, calc(100dvh - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px) - 5.5rem));
-    gap: 0.45rem;
-    padding: 0.65rem 0.75rem 0.75rem;
-    font-size: 0.82rem;
-    background: rgba(9, 12, 17, 0.90);
+    gap: 0.32rem;
+    padding: 0.5rem 0.68rem 0.55rem;
+    font-size: 0.8rem;
+    background: rgba(9, 12, 17, 0.88);
     -webkit-backdrop-filter: blur(6px);
     backdrop-filter: blur(6px);
-    box-shadow: inset 3px 0 0 var(--terminal-brass-trace), 0 0.45rem 1.35rem rgba(0, 0, 0, 0.38);
+    box-shadow: inset 3px 0 0 var(--terminal-brass-trace), 0 0.4rem 1.2rem rgba(0, 0, 0, 0.34);
   }
 
   .observation-registrar {
-    gap: 0.22rem;
-    padding-right: 3.4rem;
+    gap: 0.18rem;
+    padding-right: 0;
+  }
+
+  /* Collapse extended Registrar dialogue on smartphones so default panel stays 25-35% viewport height */
+  .observation-text:not(.observation-response) {
+    display: none;
   }
 
   .observation-label {
-    font-size: 0.68rem;
+    font-size: 0.66rem;
+    letter-spacing: 0.12em;
   }
 
   .observation-text p {
-    line-height: 1.38;
+    line-height: 1.35;
   }
 
   .observation-public-notice {
-    margin: 0.35rem 0 0;
-    padding: 0.35rem 0.55rem;
-    font-size: 0.73rem;
-    line-height: 1.38;
+    margin: 0.15rem 0 0;
+    padding: 0.28rem 0.5rem;
+    font-size: 0.74rem;
+    line-height: 1.35;
+  }
+
+  .observation-more {
+    margin: 0.18rem 0 0;
+    padding: 0.22rem 0.5rem;
+  }
+
+  .observation-more-summary {
+    display: block;
+    line-height: 1.35;
+    font-size: 0.68rem;
   }
 
   .obs-toggle {
-    min-height: 2.5rem;
-    padding: 0.42rem 0.65rem 0.42rem 0.75rem;
+    min-height: 2rem;
+    padding: 0.28rem 0.55rem 0.28rem 0.65rem;
+    row-gap: 0;
   }
 
   .obs-toggle .rec-line {
-    font-size: 0.72rem;
+    font-size: 0.68rem;
   }
 
   .obs-toggle .rec-sub {
-    font-size: 0.72rem;
+    display: none;
   }
 
   .obs-record .rec-body-inner {
-    font-size: 0.8rem;
-    line-height: 1.48;
+    font-size: 0.78rem;
+    line-height: 1.44;
   }
 
   .observation-actions {
-    bottom: -0.75rem;
-    gap: 0.42rem;
-    margin: 0 -0.75rem -0.75rem;
-    padding: 0.5rem 0.75rem 0.75rem;
-    background: rgba(9, 12, 17, 0.96);
+    bottom: -0.55rem;
+    gap: 0.32rem;
+    margin: 0 -0.68rem -0.55rem;
+    padding: 0.38rem 0.68rem 0.55rem;
+    background: rgba(9, 12, 17, 0.95);
   }
 
   .observation-choices {
-    gap: 0.5rem;
+    gap: 0.45rem;
   }
 
   .hub .observation-choice {
     min-height: 2.75rem;
-    font-size: 0.74rem;
+    padding: 0.35rem 0.35rem;
+    font-size: 0.72rem;
     letter-spacing: 0.06em;
-    padding-left: 0.4rem;
-    padding-right: 0.4rem;
   }
 
   .observation-foot {
-    gap: 0.35rem 0.75rem;
+    gap: 0.25rem 0.7rem;
   }
 
   .observation-privacy {
-    font-size: 0.7rem;
+    font-size: 0.68rem;
   }
 }
 
 @media (max-width: 390px), (max-height: 700px) and (max-width: 759px) {
   .observation {
-    right: max(0.65rem, env(safe-area-inset-right, 0px));
-    left: max(0.65rem, env(safe-area-inset-left, 0px));
-    bottom: max(0.65rem, env(safe-area-inset-bottom, 0px));
+    right: max(0.6rem, env(safe-area-inset-right, 0px));
+    left: max(0.6rem, env(safe-area-inset-left, 0px));
+    bottom: max(0.6rem, env(safe-area-inset-bottom, 0px));
     max-height: 66vh;
     max-height: min(66dvh, calc(100dvh - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px) - 4.5rem));
-    padding: 0.55rem 0.65rem 0.65rem;
-    font-size: 0.79rem;
+    gap: 0.24rem;
+    padding: 0.4rem 0.55rem 0.45rem;
+    font-size: 0.76rem;
+  }
+
+  .observation-public-notice {
+    padding: 0.22rem 0.42rem;
+    font-size: 0.7rem;
+    line-height: 1.28;
+  }
+
+  .observation-more {
+    padding: 0.16rem 0.42rem;
+  }
+
+  .obs-toggle {
+    min-height: 1.75rem;
+    padding: 0.2rem 0.45rem 0.2rem 0.55rem;
   }
 
   .observation-actions {
-    bottom: -0.65rem;
-    margin: 0 -0.65rem -0.65rem;
-    padding: 0.45rem 0.65rem 0.65rem;
+    bottom: -0.45rem;
+    gap: 0.24rem;
+    margin: 0 -0.55rem -0.45rem;
+    padding: 0.28rem 0.55rem 0.45rem;
   }
 }
 

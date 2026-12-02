@@ -18,10 +18,10 @@ window.CATHEDRAL_OBSERVATION = {
             '<p>Your decision will not affect your access.</p>' +
             '<p>Awaiting HUMAN authorization.</p>' +
           '</div>' +
-          '<p class="observation-public-notice">Factual notice: YES enables anonymous website and ongoing gameplay counts (including Cathedral Breach), published publicly in the Public Observation Ledger as exact live aggregates (even at low volume) and archived weekly on GitHub. Counts actions and runs, not people; zero visitor IDs.</p>' +
+          '<p class="observation-public-notice">Anonymous website and ongoing gameplay counts are published publicly in the Public Observation Ledger (live aggregates and weekly GitHub archives; no visitor IDs).</p>' +
           '<details class="observation-more">' +
             '<summary class="observation-more-summary">MORE DETAILS</summary>' +
-            '<p class="observation-more-body">One shared decision covers website clicks, broad discovery sources, Cathedral Breach gameplay deltas (batched ~20s while playing; live within ~10 to 30s), and future experiences within this anonymous scope. Completed weekly gameplay archives apply &lt;5 suppression. No private dashboard; withdraw anytime in Observation Preferences or game Settings without touching game saves.</p>' +
+            '<p class="observation-more-body">One shared choice covers intentional site clicks, broad discovery sources, Cathedral Breach gameplay deltas (batched ~20s while playing; exact live totals including low-volume activity within ~10 to 30s), and future experiences within this anonymous scope. Counts actions and runs, not people; completed weekly gameplay archives apply &lt;5 suppression. No private dashboard; withdraw anytime in Observation Preferences or game Settings without touching game saves.</p>' +
           '</details>' +
           '<div class="observation-text observation-response" id="observation-response" hidden></div>' +
         '</div>' +
