@@ -6,53 +6,90 @@
  * verbatim `Code.gs`.
  *
  * None of these functions are exposed via HTTP `doGet` or `doPost`.
- * They are manual Apps Script Editor utilities so HUMAN can safely test
- * completed-week freeze, suppression, GitHub publication, and acknowledgement
- * without waiting for an actual UTC Monday boundary.
+ * Public wrappers (without trailing `_`) appear directly in the Apps Script Editor
+ * Run dropdown so HUMAN can safely promote staging weekly buffers (`wbuf_` + `bbuf_`)
+ * to completed UTC weeks without waiting for an actual UTC Monday boundary.
  */
 
-/**
- * Step A (Manual in Apps Script Editor after sending synthetic HTTP POST events):
- * Moves the current in-progress weekly buffer (`wbuf_<thisMonday>`) back by 7 days
- * (`wbuf_<previousMonday>`) so `freeze_and_export` treats it as a completed UTC week.
- *
- * Refuses to overwrite an already-existing previous-week buffer.
- */
-function promoteCurrentWeekToCompletedStagingWeek_() {
+function promoteCurrentWeekToTargetStagingWeek_(targetMonday) {
   var lock = LockService.getScriptLock();
   lock.waitLock(5000);
   try {
     var props = PropertiesService.getScriptProperties();
-    var now = new Date();
-    var currentMonday = getCurrentWeekStartUtc_(now);
-    var prevDate = new Date(Date.parse(currentMonday + "T00:00:00Z") - 7 * 86400 * 1000);
-    var prevMonday = getCurrentWeekStartUtc_(prevDate);
+    var currentMonday = getCurrentWeekStartUtc_(new Date());
 
-    var srcKey = PREFIX_WBUF + currentMonday;
-    var dstKey = PREFIX_WBUF + prevMonday;
-
-    var raw = props.getProperty(srcKey);
-    if (!raw) {
-      Logger.log("STAGING: No current-week buffer found at " + srcKey + ". Send synthetic POST events first.");
-      return { ok: false, reason: "no_current_week_buffer", srcKey: srcKey };
-    }
-    if (props.getProperty(dstKey)) {
-      Logger.log("STAGING: Destination " + dstKey + " already exists. Refusing to overwrite.");
-      return { ok: false, reason: "destination_exists", dstKey: dstKey };
+    if (!isValidMondayIsoDate_(targetMonday) || !(targetMonday < currentMonday)) {
+      Logger.log("STAGING: Invalid target completed Monday: " + targetMonday);
+      return { ok: false, reason: "invalid_target_monday", targetMonday: targetMonday };
     }
 
-    props.setProperty(dstKey, raw);
-    props.deleteProperty(srcKey);
-    Logger.log("STAGING: Promoted " + srcKey + " -> " + dstKey + " (completed UTC week ready for freeze_and_export).");
-    return { ok: true, from: srcKey, to: dstKey };
+    var srcW = PREFIX_WBUF + currentMonday;
+    var dstW = PREFIX_WBUF + targetMonday;
+    var srcB = PREFIX_BBUF + currentMonday;
+    var dstB = PREFIX_BBUF + targetMonday;
+
+    var rawW = props.getProperty(srcW);
+    var rawB = props.getProperty(srcB);
+    if (!rawW && !rawB) {
+      Logger.log("STAGING: No current-week buffers found for " + currentMonday + ". Send synthetic POST events first.");
+      return { ok: false, reason: "no_current_week_buffers", currentMonday: currentMonday };
+    }
+    if ((rawW && props.getProperty(dstW)) || (rawB && props.getProperty(dstB))) {
+      Logger.log("STAGING: Destination week " + targetMonday + " already exists. Refusing to overwrite.");
+      return { ok: false, reason: "destination_exists", targetMonday: targetMonday };
+    }
+
+    if (rawW) {
+      props.setProperty(dstW, rawW);
+      props.deleteProperty(srcW);
+    }
+    if (rawB) {
+      props.setProperty(dstB, rawB);
+      props.deleteProperty(srcB);
+    }
+    invalidateLiveCache_();
+    Logger.log("STAGING: Promoted " + currentMonday + " -> " + targetMonday + " (wbuf=" + Boolean(rawW) + ", bbuf=" + Boolean(rawB) + ").");
+    return { ok: true, from: currentMonday, to: targetMonday, wbuf: Boolean(rawW), bbuf: Boolean(rawB) };
   } finally {
     lock.releaseLock();
   }
 }
 
 /**
+ * Legacy helper: moves current week back by 7 days.
+ */
+function promoteCurrentWeekToCompletedStagingWeek_() {
+  var currentMonday = getCurrentWeekStartUtc_(new Date());
+  var prevDate = new Date(Date.parse(currentMonday + "T00:00:00Z") - 7 * 86400 * 1000);
+  return promoteCurrentWeekToTargetStagingWeek_(getCurrentWeekStartUtc_(prevDate));
+}
+
+/**
+ * Public Apps Script Editor runnable:
+ * Promotes current-week buffers (`wbuf_` + `bbuf_`) to completed week `2026-11-09`
+ * (used for staging Breach `<5` run suppression test).
+ */
+function runStagingPromoteBreachWeek1() {
+  return promoteCurrentWeekToTargetStagingWeek_("2026-11-09");
+}
+
+/**
+ * Public Apps Script Editor runnable:
+ * Promotes current-week buffers (`wbuf_` + `bbuf_`) to completed week `2026-11-16`
+ * (used for staging Breach `>=5` run full 35-metric publication test).
+ */
+function runStagingPromoteBreachWeek2() {
+  return promoteCurrentWeekToTargetStagingWeek_("2026-11-16");
+}
+
+/**
+ * Public Apps Script Editor runnable:
  * Inspects staging Property key names and byte sizes only (never prints EXPORT_SECRET).
  */
+function runStagingInspectSummary() {
+  return inspectStagingPropertiesSummary_();
+}
+
 function inspectStagingPropertiesSummary_() {
   var props = PropertiesService.getScriptProperties().getProperties();
   var summary = {};
@@ -70,19 +107,30 @@ function inspectStagingPropertiesSummary_() {
 }
 
 /**
- * Cleanup helper: deletes all `wbuf_*` and `batch_*` staging buffers (keeps EXPORT_SECRET intact).
+ * Public Apps Script Editor runnable:
+ * Cleanup helper: deletes all `wbuf_*`, `bbuf_*`, `batch_*`, and `tbuf_*` keys (keeps EXPORT_SECRET intact).
  */
+function runStagingWipeBuffersOnly() {
+  return wipeStagingBuffersOnly_();
+}
+
 function wipeStagingBuffersOnly_() {
   var props = PropertiesService.getScriptProperties();
   var all = props.getProperties();
   var keys = Object.keys(all);
   var deleted = 0;
   for (var i = 0; i < keys.length; i++) {
-    if (keys[i].indexOf(PREFIX_WBUF) === 0 || keys[i].indexOf(PREFIX_BATCH) === 0) {
+    if (
+      keys[i].indexOf(PREFIX_WBUF) === 0 ||
+      keys[i].indexOf(PREFIX_BBUF) === 0 ||
+      keys[i].indexOf(PREFIX_BATCH) === 0 ||
+      keys[i].indexOf("tbuf_") === 0
+    ) {
       props.deleteProperty(keys[i]);
       deleted += 1;
     }
   }
+  invalidateLiveCache_();
   Logger.log("STAGING CLEANUP: Deleted " + deleted + " staging buffer/batch keys.");
   return { ok: true, deleted: deleted };
 }

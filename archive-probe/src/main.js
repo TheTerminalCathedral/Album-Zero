@@ -30,6 +30,8 @@ import {
   getAlertBadgeForMilestones,
 } from "./narrative.js";
 import { evaluateProgressionDeadlock, formatHumanErrorCrashText } from "./deadlock.js";
+import { createBreachStatsController } from "./breach-stats.js";
+import { TILE } from "./constants.js";
 
 export async function loadWasmCore() {
   // Test hook allowing automated E2E verification of real WASM init failure handling
@@ -161,6 +163,7 @@ class BreachToolApp {
       optShake: document.getElementById("opt-shake"),
       optReducedMotion: document.getElementById("opt-reduced-motion"),
       optSkipBoot: document.getElementById("opt-skip-boot"),
+      optBreachStats: document.getElementById("opt-breach-stats"),
       settingsResetConfirm: document.getElementById("settings-reset-confirm"),
 
       pauseStats: document.getElementById("pause-stats"),
@@ -380,11 +383,20 @@ class BreachToolApp {
   // SAVE / RESTORE / RESET
   // =========================================================================
   _restoreOrInit() {
+    this.breachStats = createBreachStatsController();
+    if (this.el.optBreachStats) {
+      this.el.optBreachStats.checked = this.breachStats.isConsented();
+      this.el.optBreachStats.addEventListener("change", () => {
+        this.breachStats.setConsent(this.el.optBreachStats.checked ? "accepted" : "declined");
+        this._save();
+      });
+    }
     const loaded = loadGame();
     if (loaded.ok && loaded.data) {
       restoreWasmState(this.memory, loaded.data);
       this.playTimeSec = loaded.data.playTimeSec || 0;
       this.completedAt = loaded.data.completedAt || null;
+      this.breachStats.restoreFromSave(loaded.data.statsCounters);
       this.unregisteredAccess = Boolean(loaded.data.unregisteredAccess);
       this.milestones = { ...DEFAULT_MILESTONES, ...(loaded.data.milestones || {}) };
       this.endingShownForRun = this.wasm.get_state(STATE.COMPLETED) === 1;
@@ -393,6 +405,7 @@ class BreachToolApp {
       this._setLog("[RESUME] LOCAL ARCHIVE SESSION RESTORED FROM MEMORY.");
     } else {
       this.wasm.init_world(DEFAULT_SEED);
+      this.breachStats.onNewRunStarted();
       this.milestones = { ...DEFAULT_MILESTONES };
       this.hasExistingSave = false;
       if (loaded.reason === "corrupt") {
@@ -411,16 +424,33 @@ class BreachToolApp {
       playTimeSec: this.playTimeSec,
       completedAt: this.completedAt,
       unregisteredAccess: this.unregisteredAccess,
+      statsCounters: this.breachStats ? this.breachStats.getSerializableCounters() : null,
       milestones: this.milestones,
     });
   }
 
+  _submitBreachOutcome(outcomeKind) {
+    if (!this.breachStats || !this.wasmReady || !this.memory) return;
+    const stateView = new Int32Array(this.memory.buffer, MEM_STATE_OFFSET, STATE_COUNT);
+    this.breachStats.submitTerminalOutcome(
+      outcomeKind,
+      stateView,
+      { playTimeSec: this.playTimeSec, unregisteredAccess: this.unregisteredAccess },
+      () => this._save()
+    );
+  }
+
   _resetGame({ enterGame = false } = {}) {
+    // Explicit deliberate reset after active play submits "abandoned" once (tab close NEVER counts!)
+    if (!this.endingShownForRun && !this.crashTriggeredForRun) {
+      this._submitBreachOutcome("abandoned");
+    }
     this._clearEndingTimers();
     this._clearCrashTimers();
     this._dismissRegistrarBanner();
     clearSave();
     this.wasm.init_world(DEFAULT_SEED);
+    if (this.breachStats) this.breachStats.onNewRunStarted();
     this.playTimeSec = 0;
     this.completedAt = null;
     this.unregisteredAccess = false;
@@ -794,6 +824,10 @@ class BreachToolApp {
         this.renderer.spawnParticles(ex, ey, "#9bb5a3", 10, 85);
         break;
       case EVENT.FRAGMENT_COLLECTED:
+        if (this.breachStats) {
+          const fragTile = arg >= 60 ? TILE.CORE_FRAGMENT : (arg >= 25 ? TILE.CIPHER_NODE : TILE.DATA_SHARD);
+          this.breachStats.recordStepEvent(ev, arg, 0, fragTile);
+        }
         this.audio.playFragment(arg);
         this.renderer.triggerShake(2.5, 0.1);
         this.renderer.spawnParticles(ex, ey, arg >= 60 ? "#6ce8ff" : "#e8b85c", 14, 100);
@@ -801,12 +835,14 @@ class BreachToolApp {
         this._setLog(`[EXPLOIT BUFFER] RECOVERED +${arg} SIGS. RETURN TO LOCAL NODE TO ANALYZE.`);
         break;
       case EVENT.RELAY_COLLECTED:
+        if (this.breachStats) this.breachStats.recordStepEvent(ev, arg, 0, 0);
         this.audio.playRelay();
         this.renderer.spawnParticles(ex, ey, "#58cf8b", 14, 95);
         this.renderer.spawnPopup(ex, ey, `+${arg} POWER`, "#76f0a8");
         this._setLog(`[POWER RELAY] CELL RECHARGED (+${arg} E RESTORED).`);
         break;
       case EVENT.HAZARD_TRIGGERED:
+        if (this.breachStats) this.breachStats.recordStepEvent(ev, arg, 0, 0);
         this.audio.playHazard();
         this.renderer.triggerShake(5.5, 0.22);
         this.renderer.spawnParticles(ex, ey, "#ff5c5c", 16, 115);
@@ -836,6 +872,7 @@ class BreachToolApp {
       }
       case EVENT.DOCKED_BANKED: {
         const lib = this.wasm.get_state(STATE.BANKED);
+        if (this.breachStats) this.breachStats.recordStepEvent(ev, arg, 0, 0);
         this.audio.playBank();
         this.renderer.spawnPopup(ex, ey, `ANALYZED +${arg} SIGS`, "#5fd4e8");
         this._setLog(
@@ -845,6 +882,7 @@ class BreachToolApp {
       }
       case EVENT.EMERGENCY_EXTRACT: {
         const lost = this.wasm.get_state(STATE.LAST_LOST);
+        if (this.breachStats) this.breachStats.recordStepEvent(ev, arg, lost, 0);
         this.audio.playExtract();
         this.renderer.triggerShake(6, 0.28);
         this.renderer.spawnPopup(11, 1, `FAILSAFE EJECT (+${arg} SIGS)`, "#ff8080");
@@ -883,6 +921,7 @@ class BreachToolApp {
     if (this.screen !== "game" || this.paused || this.activeModal || !this.wasmReady) return;
     const ev = this.wasm.trigger_scan();
     if (ev === EVENT.SCAN_PULSE) {
+      if (this.breachStats) this.breachStats.recordStepEvent(ev, 0, 0, 0);
       const hits = this.wasm.get_state(STATE.EVENT_ARG);
       const px = this.wasm.get_state(STATE.PX);
       const py = this.wasm.get_state(STATE.PY);
@@ -910,6 +949,7 @@ class BreachToolApp {
     if (this.screen !== "game" || this.paused || this.activeModal || !this.wasmReady) return;
     const ev = this.wasm.trigger_recall();
     if (ev === EVENT.TETHER_RECALL) {
+      if (this.breachStats) this.breachStats.recordStepEvent(ev, 0, 0, 0);
       const banked = this.wasm.get_state(STATE.EVENT_ARG);
       const lib = this.wasm.get_state(STATE.BANKED);
       this.audio.playRecall();
@@ -976,6 +1016,7 @@ class BreachToolApp {
   _triggerHumanErrorCrash(report) {
     if (this.crashTriggeredForRun) return;
     this.crashTriggeredForRun = true;
+    this._submitBreachOutcome("deadlock");
     this._clearEndingTimers();
     this._clearCrashTimers();
     this._dismissRegistrarBanner();
@@ -1076,9 +1117,12 @@ class BreachToolApp {
 
     // Secret alternative ending: ALL 4 core modules maxed + UNREGISTERED ACCESS MODULE compiled!
     if (this.hasAllCoreUpgrades() && this.unregisteredAccess) {
+      this._submitBreachOutcome("anomalous");
       this._triggerUnregisteredLedgerEnding();
       return;
     }
+
+    this._submitBreachOutcome("standard");
 
     this._openModal("modal-ending");
     this.el.endingTranscript.innerHTML = "";
