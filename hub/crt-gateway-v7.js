@@ -22,19 +22,19 @@
 
   var BOOT_LINES = [
     { delay: 0,    text: "DAJ_INTERFACE_LOADER // TTY-1", tone: "concord", gapAfter: true },
-    { delay: 220,  text: "Initializing local runtime...", tone: "muted", gapAfter: true },
-    { delay: 480,  text: "DAJ_CATHEDRAL_BREACH_TOOL", tone: "gold" },
-    { delay: 660,  prefix: "CORE_FRAGMENT .......... ", status: "FOUND", statusTone: "bright" },
-    { delay: 860,  prefix: "CONCORD_PATTERN ........ ", status: "RECOGNIZED", statusTone: "bright", gapAfter: true },
-    { delay: 1100, prefix: "INTERPRETATION ......... ", status: "LOCAL", statusTone: "bright" },
-    { delay: 1280, prefix: "STANDING ............... ", status: "UNVERIFIED", statusTone: "amber" },
-    { delay: 1460, prefix: "ROUTE .................. ", status: "UNREGISTERED", statusTone: "amber", gapAfter: true },
-    { delay: 1720, text: "Further address withheld.", tone: "muted", gapAfter: true },
-    { delay: 1940, text: "Mounting observation interface...", tone: "muted" },
-    { delay: 2140, text: "Executing local reconstruction", tone: "concord", cursor: true }
+    { delay: 200,  text: "Initializing local runtime...", tone: "muted", gapAfter: true },
+    { delay: 440,  text: "DAJ_CATHEDRAL_BREACH_TOOL", tone: "gold" },
+    { delay: 620,  prefix: "CORE_FRAGMENT .......... ", status: "FOUND", statusTone: "bright" },
+    { delay: 820,  prefix: "CONCORD_PATTERN ........ ", status: "RECOGNIZED", statusTone: "bright", gapAfter: true },
+    { delay: 1060, prefix: "NATIVE_STRUCTURE ....... ", status: "DETECTED", statusTone: "concord" },
+    { delay: 1260, prefix: "FULL_TOPOLOGY .......... ", status: "UNRESOLVED", statusTone: "amber" },
+    { delay: 1460, prefix: "LOCAL_ENVELOPE ......... ", status: "EXCEEDED", statusTone: "amber", gapAfter: true },
+    { delay: 1720, prefix: "INTERPRETATION_LAYER ... ", status: "ENGAGED", statusTone: "bright" },
+    { delay: 1940, text: "Reducing to accessible local reconstruction...", tone: "muted" },
+    { delay: 2180, text: "Mounting observation interface", tone: "concord", cursor: true }
   ];
 
-  var BOOT_TOTAL_MS = 2480;
+  var BOOT_TOTAL_MS = 2580;
 
   function isLedgerHref(href) {
     if (!href || typeof href !== "string") return false;

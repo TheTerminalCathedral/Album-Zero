@@ -66,8 +66,29 @@
   var sensorCtrl = null;
   var isExiting = false;
   var isTextFallbackOpen = false;
+  var isGlimpseActive = false;
+  var glimpseTimer = null;
+  var entranceGlimpseSeed = null;
   var resizeTimer = null;
   var lastBakeKey = "";
+
+  function resolveEntranceGlimpseSeed() {
+    if (entranceGlimpseSeed !== null) return entranceGlimpseSeed;
+    // Optional deterministic ?seed=<uint> for debugging & reproducibility (never stored or transmitted)
+    if (window.location && window.location.search) {
+      var sm = window.location.search.match(/(?:^\?|&)seed=(\d+)(?:&|$)/);
+      if (sm && sm[1]) {
+        var parsed = parseInt(sm[1], 10) >>> 0;
+        if (parsed > 0) {
+          entranceGlimpseSeed = parsed;
+          return entranceGlimpseSeed;
+        }
+      }
+    }
+    // Fresh transient 32-bit random seed per entrance (zero storage, zero fingerprinting)
+    entranceGlimpseSeed = (((Date.now() & 0xFFFFFFFF) ^ Math.floor(Math.random() * 0xFFFFFFFF)) >>> 0) || 0xCA74ED41;
+    return entranceGlimpseSeed;
+  }
 
   function announce(msg) {
     if (!liveRegionEl || !msg) return;
@@ -260,6 +281,8 @@
   function exitToWebsite() {
     if (isExiting) return;
     isExiting = true;
+    clearGlimpseTimer();
+    isGlimpseActive = false;
     stopLivePolling();
 
     if (sensorCtrl) sensorCtrl.setInstrumentOpen(false);
@@ -297,6 +320,8 @@
   function showTextFallback(open) {
     isTextFallbackOpen = Boolean(open);
     if (isTextFallbackOpen) {
+      clearGlimpseTimer();
+      isGlimpseActive = false;
       if (stageEl) stageEl.hidden = true;
       if (textFallbackEl) textFallbackEl.hidden = false;
       document.body.classList.remove("v7-instrument-active");
@@ -427,6 +452,61 @@
     }
   }
 
+  function clearGlimpseTimer() {
+    if (glimpseTimer !== null) {
+      window.clearTimeout(glimpseTimer);
+      glimpseTimer = null;
+    }
+  }
+
+  /**
+   * Phase 3 -> 4: Simplification / Interpretation Collapse Transition.
+   * Destabilizes the grand True Terminal Cathedral precursor mandala and reorganizes its
+   * pixel matter directly into the approved local Observation Ledger astrolabe.
+   */
+  function finishGlimpseToLedger() {
+    if (!isGlimpseActive) return false;
+    isGlimpseActive = false;
+    clearGlimpseTimer();
+    if (!isTextFallbackOpen && renderer && !isExiting) {
+      bakeAndRender(currentView, true, 0.5, 0.5);
+    }
+    return true;
+  }
+
+  function startTrueCathedralGlimpse() {
+    if (!renderer || reducedMotion || typeof Baker.bakeTrueCathedralGlimpse !== "function") {
+      return false;
+    }
+    var dims = computeStageDimensions();
+    var q = resolveQualityProfile(dims);
+    applyCanvasSize(dims);
+    var prof = q.profile;
+    var baseRes = prof.bakedResolution || 768;
+    var budget = Math.min(renderer.maxParticles || prof.particleCount || 16000, prof.particleCount || 16000);
+    var seed = resolveEntranceGlimpseSeed();
+    var glimpseBaked = Baker.bakeTrueCathedralGlimpse(baseRes, budget, dims.mode, seed);
+
+    lastBaked = glimpseBaked;
+    currentLayout = glimpseBaked.layout;
+    lastBakeKey = dims.mode + ":" + dims.cssW + "x" + dims.cssH;
+    isGlimpseActive = true;
+    renderSemanticControls(currentLayout);
+
+    renderer.setBakedTarget(glimpseBaked, true, 0.5, 0.5, {
+      forceFreshStartup: true,
+      startupMode: enteredViaCrt ? "crt" : "concord"
+    });
+    announce("Native structure unresolved. Engaging local interpretive reconstruction.");
+
+    clearGlimpseTimer();
+    // Brief, punchy precursor hold (~1.25s) before collapsing into the human-readable Ledger
+    glimpseTimer = window.setTimeout(function () {
+      finishGlimpseToLedger();
+    }, 1250);
+    return true;
+  }
+
   function initRenderer() {
     var dims = computeStageDimensions();
     applyCanvasSize(dims);
@@ -473,7 +553,12 @@
       return false;
     }
 
-    // Initial render: CRT emergence when entered via website CRT power-off, else Concord emergence
+    // Phase 2: Brief True Terminal Cathedral Glimpse on CRT / Breach entrance (skipped cleanly under Reduced Motion)
+    if (enteredViaCrt && startTrueCathedralGlimpse()) {
+      return true;
+    }
+
+    // Direct entry or Reduced Motion: emerge directly into approved 01 Activity Over Time Ledger
     bakeAndRender(0, true, 0.5, 0.5, {
       forceFreshStartup: true,
       startupMode: enteredViaCrt ? "crt" : "concord"
@@ -624,6 +709,10 @@
 
     canvasEl.addEventListener("pointerdown", function (ev) {
       if (!currentLayout || isTextFallbackOpen || ev.button > 0) return;
+      if (isGlimpseActive) {
+        finishGlimpseToLedger();
+        return;
+      }
       var pt = getNormPoint(ev);
       var hit = Geo.hitTestLayout(currentLayout, pt.nx, pt.ny);
       if (hit) {
@@ -717,7 +806,7 @@
         }
         if (isTextFallbackOpen) {
           renderTextFallbackContent();
-        } else {
+        } else if (!isGlimpseActive) {
           bakeAndRender(currentView, true, 0.5, 0.5);
         }
         if (liveEndpointUrl && !isExiting && !document.hidden) {
@@ -732,7 +821,7 @@
         currentSummary = Ledger.summarizeLedger({});
         if (isTextFallbackOpen) {
           renderTextFallbackContent();
-        } else {
+        } else if (!isGlimpseActive) {
           bakeAndRender(currentView, true, 0.5, 0.5);
         }
       });
@@ -826,7 +915,7 @@
         if (fp !== lastDataFingerprint) {
           lastDataFingerprint = fp;
           if (isTextFallbackOpen) renderTextFallbackContent();
-          else bakeAndRender(currentView, false, 0.5, 0.5, { quietInPlace: true });
+          else if (!isGlimpseActive) bakeAndRender(currentView, false, 0.5, 0.5, { quietInPlace: true });
         }
         return true;
       })
@@ -868,7 +957,14 @@
     }
 
     window.addEventListener("keydown", function (ev) {
+      if (isGlimpseActive && (ev.key === " " || ev.key === "Enter")) {
+        ev.preventDefault();
+        finishGlimpseToLedger();
+        return;
+      }
       if (ev.key === "Escape") {
+        clearGlimpseTimer();
+        isGlimpseActive = false;
         if (isTextFallbackOpen && renderer) {
           showTextFallback(false);
         } else {
@@ -911,9 +1007,10 @@
     });
 
     window.addEventListener("resize", function () {
-      if (isTextFallbackOpen || !renderer) return;
+      if (isTextFallbackOpen || !renderer || isGlimpseActive) return;
       if (resizeTimer) window.clearTimeout(resizeTimer);
       resizeTimer = window.setTimeout(function () {
+        if (isGlimpseActive) return;
         var dims = computeStageDimensions();
         var nextKey = dims.mode + ":" + dims.cssW + "x" + dims.cssH;
         if (nextKey !== lastBakeKey) {
@@ -955,7 +1052,12 @@
     },
     pollLiveSnapshotOnce: pollLiveSnapshotOnce,
     isTextFallbackOpen: function () { return isTextFallbackOpen; },
+    isGlimpseActive: function () { return isGlimpseActive; },
+    getGlimpseSeed: function () { return entranceGlimpseSeed; },
+    skipGlimpse: finishGlimpseToLedger,
     navigateToChannel: function (viewIdx) {
+      clearGlimpseTimer();
+      isGlimpseActive = false;
       currentDetailIndexByView[viewIdx] = 0;
       bakeAndRender(viewIdx, true, 0.5, 0.5);
     },

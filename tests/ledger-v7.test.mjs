@@ -978,9 +978,14 @@ test("V7-13. [Channel 01 Resolution Controls & Sensor Delivery] Radial scale con
   assert.equal(h.runtime.getLastBaked().info.timeline.scale, "weeks");
   assert.equal(h.runtime.getLastBaked().info.timeline.points.length, 2);
 
-  // Secret game ending entry (#breach-enter) opens on Channel 01 (Activity Over Time) + AUTO, and Escape returns to main website (../../), NOT game!
+  // Secret game ending entry (#breach-enter) plays the brief True Terminal Cathedral Glimpse,
+  // simplifies cleanly into Channel 01 (Activity Over Time) + AUTO, and Escape returns to main website (../../), NOT game!
   const breachH = createIntegratedRuntimeHarness({ search: "?fixture=synthetic", hash: "#breach-enter" });
   await breachH.runtime.readyPromise;
+  assert.equal(breachH.runtime.isGlimpseActive(), true, "#breach-enter should begin with the True Terminal Cathedral glimpse");
+  assert.equal(breachH.runtime.getLastBaked().isGlimpse, true);
+  breachH.runtime.skipGlimpse();
+  assert.equal(breachH.runtime.isGlimpseActive(), false);
   assert.equal(breachH.runtime.getCurrentView(), 0);
   assert.equal(breachH.runtime.getLastBaked().info.code, "01");
   assert.equal(breachH.runtime.getLastBaked().info.title, "ACTIVITY OVER TIME");
@@ -1270,4 +1275,70 @@ test("V7-16. [Data Exploration Detail Views] All 14 approved proposals (1A..8A),
     0,
     "Sparse Day-1 CH02 must NOT display left/right detail controls"
   );
+});
+
+test("V7-17. [Procedural Cathedral Glimpse] Lore boot lines, multi-seed procedural grammar variety, determinism, simplification collapse & zero storage", async () => {
+  const ctx = loadV7Modules();
+  const GW = ctx.CathedralCrtGatewayV7;
+  const B = ctx.DigitalMatterLedgerBakerV7;
+
+  // 1. Boot narrative establishes native structure / unresolved / local interpretive layer (no em dashes, bounded ~2.5s)
+  assert.ok(GW.BOOT_TOTAL_MS >= 2000 && GW.BOOT_TOTAL_MS <= 3000);
+  const bootText = GW.BOOT_LINES.map((l) => (l.prefix || "") + (l.status || "") + (l.text || "")).join("\n");
+  assert.match(bootText, /NATIVE_STRUCTURE/);
+  assert.match(bootText, /UNRESOLVED/);
+  assert.match(bootText, /INTERPRETATION_LAYER/);
+  assert.doesNotMatch(bootText, /—/);
+
+  // 2. Deterministic seeded procedural grammar: same seed -> identical grammar; 20 distinct seeds -> high variety & valid bounds
+  const gA = B.generateCathedralGrammar(104729);
+  const gB = B.generateCathedralGrammar(104729);
+  assert.deepEqual(gA, gB, "Same seed must produce deterministic identical Cathedral grammar");
+
+  const sigs = new Set();
+  const orders = new Set();
+  const arches = new Set();
+  const themes = new Set();
+  const motifs = new Set();
+  for (let i = 1; i <= 20; i++) {
+    const g = B.generateCathedralGrammar(i * 2654435761 >>> 0);
+    assert.ok([8, 10, 12, 16, 18, 24].includes(g.order));
+    assert.ok(g.radii.halo <= 0.49 && g.radii.core >= 0.20 && g.radii.inner < g.radii.mid && g.radii.mid < g.radii.outer);
+    orders.add(g.order);
+    arches.add(g.archStyle);
+    themes.add(g.paletteTheme);
+    motifs.add(g.coreMotif);
+    sigs.add(`${g.order}:${g.starStep}:${g.archStyle}:${g.polyMode}:${g.paletteTheme}:${g.coreMotif}:${g.axisStyle}`);
+  }
+  assert.ok(sigs.size >= 16, `Expected high procedural variety across 20 seeds, got ${sigs.size} unique signatures`);
+  assert.ok(orders.size >= 4, "Should exercise at least 4 distinct rotational symmetry orders");
+  assert.ok(arches.size >= 3, "Should exercise at least 3 distinct gothic/circuit arch motifs");
+  assert.ok(themes.size >= 3, "Should exercise at least 3 distinct Gold/Concord illumination harmonies");
+
+  // 3. CRT entrance (#crt-enter) with explicit ?seed=424242 reproduces deterministic glimpse,
+  //    then Space simplifies cleanly into approved 01 Activity Over Time Ledger!
+  const crtH = createIntegratedRuntimeHarness({ search: "?fixture=synthetic&seed=424242", hash: "#crt-enter", width: 412, height: 915 });
+  await crtH.runtime.readyPromise;
+  assert.equal(crtH.runtime.isGlimpseActive(), true);
+  assert.equal(crtH.runtime.getGlimpseSeed(), 424242);
+  const glimpseBaked = crtH.runtime.getLastBaked();
+  assert.equal(glimpseBaked.isGlimpse, true);
+  assert.equal(glimpseBaked.glimpseSeed, 424242);
+  assert.equal(glimpseBaked.width, glimpseBaked.height, "Procedural glimpse must preserve 1:1 mathematical circular geometry");
+  assert.ok(glimpseBaked.activeCount > 0, "Procedural glimpse must bake real cell-owned digital matter particles");
+  assert.equal(glimpseBaked.info.code, "NATIVE");
+
+  // Resize during glimpse MUST NOT regenerate or overwrite the glimpse seed
+  crtH.dispatchWindow("resize");
+  assert.equal(crtH.runtime.getGlimpseSeed(), 424242);
+
+  // Pressing Space during glimpse triggers immediate simplification collapse into 01 Activity Over Time
+  crtH.dispatchWindow("keydown", { key: " " });
+  assert.equal(crtH.runtime.isGlimpseActive(), false);
+  const finalBaked = crtH.runtime.getLastBaked();
+  assert.equal(finalBaked.isGlimpse, undefined);
+  assert.equal(finalBaked.info.code, "01");
+  assert.equal(finalBaked.info.title, "ACTIVITY OVER TIME");
+
+  crtH.dispatchWindow("keydown", { key: "Escape" });
 });
