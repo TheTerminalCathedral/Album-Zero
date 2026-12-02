@@ -416,6 +416,8 @@
 
       var wkDiscKnown = 0;
       var wkDiscSupp = 0;
+      var wkDiscTopCode = null;
+      var wkDiscTopVal = 0;
       var discCells = wk.discovery && typeof wk.discovery === "object" ? wk.discovery : {};
       for (var dc in discCells) {
         if (!Object.prototype.hasOwnProperty.call(discCells, dc) || !metricAgg[dc]) continue;
@@ -423,6 +425,10 @@
         if (typeof dv === "number" && dv > 0) {
           metricAgg[dc].exactSum += dv;
           wkDiscKnown += dv;
+          if (dv > wkDiscTopVal) {
+            wkDiscTopVal = dv;
+            wkDiscTopCode = dc;
+          }
         } else if (isSuppressedCell(dv)) {
           metricAgg[dc].suppressedWeeks += 1;
           wkDiscSupp += 1;
@@ -449,7 +455,9 @@
         interest_display: formatAggregatedValue(wkIntKnown, wkIntSupp, threshold, "cell", "cells"),
         discovery_known_total: wkDiscKnown,
         discovery_suppressed_metrics: wkDiscSupp,
-        discovery_display: formatAggregatedValue(wkDiscKnown, wkDiscSupp, threshold, "cell", "cells")
+        discovery_display: formatAggregatedValue(wkDiscKnown, wkDiscSupp, threshold, "cell", "cells"),
+        discovery_top_code: wkDiscTopCode,
+        discovery_top_value: wkDiscTopVal
       });
     }
 
@@ -515,7 +523,8 @@
       creatorSignals: collectGroup(["creator"]),
       discovery: collectGroup(["discovery"]),
       weeklyTrend: weeklyTrend,
-      monthlyTrend: monthlyTrend
+      monthlyTrend: monthlyTrend,
+      byCode: metricAgg
     };
   }
 
@@ -1339,13 +1348,13 @@
 
     function buildDays() {
       if (!dayKeys.length) {
-        return { scale: "days", requestedScale: req, manual: req !== "auto", unavailable: true, heading: "DAILY ACTIVITY", subtitle: "NO DAILY DATA YET", points: [] };
+        return { scale: "days", requestedScale: req, manual: req !== "auto", unavailable: true, heading: "DAILY EVENTS", subtitle: "NO DAILY DATA YET", points: [] };
       }
       var dSlice = dayKeys.slice(-14);
       return {
         scale: "days", requestedScale: req, manual: req !== "auto", unavailable: false,
-        heading: "DAILY ACTIVITY",
-        subtitle: dSlice.length === 1 ? "1 DAY (UTC)" : ("LAST " + dSlice.length + " DAYS (UTC)"),
+        heading: "DAILY EVENTS",
+        subtitle: dSlice.length === 1 ? "1 DAY · ALL EVENTS" : ("LAST " + dSlice.length + " DAYS · ALL EVENTS"),
         points: dSlice.map(function (dk, idx) {
           return { key: dk, shortLabel: dk.slice(5), value: daysMap[dk] || 0, isLatest: idx === dSlice.length - 1 };
         })
@@ -1354,13 +1363,13 @@
 
     function buildHours() {
       if (!hourKeys.length) {
-        return { scale: "hours", requestedScale: req, manual: req !== "auto", unavailable: true, heading: "HOURLY ACTIVITY", subtitle: "NO HOURLY DATA YET", points: [] };
+        return { scale: "hours", requestedScale: req, manual: req !== "auto", unavailable: true, heading: "HOURLY EVENTS", subtitle: "NO HOURLY DATA YET", points: [] };
       }
       var hSlice = hourKeys.slice(-12);
       return {
         scale: "hours", requestedScale: req, manual: req !== "auto", unavailable: false,
-        heading: "HOURLY ACTIVITY",
-        subtitle: hSlice.length === 1 ? "LAST 1 HOUR (UTC)" : ("LAST " + hSlice.length + " HOURS (UTC)"),
+        heading: "HOURLY EVENTS",
+        subtitle: hSlice.length === 1 ? "1 HOUR · ALL EVENTS" : ("LAST " + hSlice.length + " HRS · ALL EVENTS"),
         points: hSlice.map(function (hk, idx) {
           return { key: hk, shortLabel: hk.slice(11) + "H", value: hoursMap[hk] || 0, isLatest: idx === hSlice.length - 1 };
         })
@@ -1382,6 +1391,559 @@
     return { scale: "empty", requestedScale: "auto", manual: false, unavailable: true, heading: "ACTIVITY OVER TIME", subtitle: "NO ACTIVITY YET", points: [] };
   }
 
+  /**
+   * Builds the list of automatically unlocked detail views for a given channel,
+   * strictly enforcing data-readiness gates, non-overlapping partitions, honest labels,
+   * and zero fabricated or reconstructed suppressed counts.
+   *
+   * Index 0 is always the canonical default view; indices 1..N are appended ONLY when
+   * genuine retained data meets each view's readiness threshold.
+   */
+  function buildChannelDetailViews(channelId, summary, status) {
+    var byCode = (summary && summary.byCode) ? summary.byCode : {};
+    var isReady = Boolean(status && status.state === "ready" && summary);
+    var isEmptyOrReady = Boolean(status && (status.state === "ready" || status.state === "empty") && summary);
+
+    function exact(code) {
+      return (byCode[code] && typeof byCode[code].exactSum === "number") ? byCode[code].exactSum : 0;
+    }
+    function sumCodes(codes) {
+      var s = 0;
+      for (var i = 0; i < codes.length; i++) s += exact(codes[i]);
+      return s;
+    }
+    function pct(part, total) {
+      if (!total || total <= 0) return 0;
+      return Math.round((part / total) * 100);
+    }
+
+    // CH01 ACTIVITY OVER TIME: preserves AUTO / HOURLY / DAILY / WEEKLY / MONTHLY + conditional 1A & 1B
+    if (channelId === "history") {
+      var histViews = [
+        { id: "auto", kind: "timeline", resolution: "auto", title: "AUTO SCALE" },
+        { id: "hours", kind: "timeline", resolution: "hours", title: "HOURLY" },
+        { id: "days", kind: "timeline", resolution: "days", title: "DAILY" },
+        { id: "weeks", kind: "timeline", resolution: "weeks", title: "WEEKLY" },
+        { id: "months", kind: "timeline", resolution: "months", title: "MONTHLY" }
+      ];
+
+      if (isReady) {
+        // Proposal 1A: Recent UTC Rhythm (strictly scoped to rolling 14-day / 24-hour buckets; combined events labeled honestly)
+        var tb = status.timeBuckets || {};
+        var daysMap = tb.days || {};
+        var hoursMap = tb.hours || {};
+        var dayKeys = Object.keys(daysMap).sort();
+        var hourKeys = Object.keys(hoursMap).sort();
+        var totalDayEvents = 0;
+        for (var di = 0; di < dayKeys.length; di++) totalDayEvents += (daysMap[dayKeys[di]] || 0);
+        var totalHourEvents = 0;
+        for (var hi = 0; hi < hourKeys.length; hi++) totalHourEvents += (hoursMap[hourKeys[hi]] || 0);
+
+        if (dayKeys.length >= 7 && totalDayEvents >= 20) {
+          var wdNames = ["SUN", "MON", "TUE", "WED", "THU", "FRI", "SAT"];
+          var wdTotals = [0, 0, 0, 0, 0, 0, 0];
+          for (var dk = 0; dk < dayKeys.length; dk++) {
+            var parts = dayKeys[dk].split("-");
+            var dObj = new Date(Date.UTC(parseInt(parts[0], 10), parseInt(parts[1], 10) - 1, parseInt(parts[2], 10)));
+            wdTotals[dObj.getUTCDay()] += (daysMap[dayKeys[dk]] || 0);
+          }
+          // Order Mon..Sun
+          var monOrder = [1, 2, 3, 4, 5, 6, 0];
+          var peakIdx = 0;
+          var wdPts = monOrder.map(function (dow, idx) {
+            if (wdTotals[dow] > wdTotals[monOrder[peakIdx]]) peakIdx = idx;
+            return { key: wdNames[dow], shortLabel: wdNames[dow], value: wdTotals[dow], isLatest: false };
+          });
+          wdPts[peakIdx].isLatest = true;
+          histViews.push({
+            id: "rhythm",
+            kind: "detail",
+            chartType: "bars_vertical",
+            title: "RECENT WEEKDAYS",
+            primary: wdPts[peakIdx].shortLabel + " PEAK",
+            contextLine: "RECENT " + dayKeys.length + "D · ALL EVENTS",
+            points: wdPts,
+            detailLines: ["PEAK: " + wdPts[peakIdx].shortLabel + " (" + wdPts[peakIdx].value + ")"]
+          });
+        } else if (hourKeys.length >= 4 && totalHourEvents >= 12) {
+          var blocks = [
+            { label: "00-05", value: 0 },
+            { label: "06-11", value: 0 },
+            { label: "12-17", value: 0 },
+            { label: "18-23", value: 0 }
+          ];
+          for (var hk = 0; hk < hourKeys.length; hk++) {
+            var hr = parseInt(hourKeys[hk].slice(11, 13), 10);
+            if (!isNaN(hr) && hr >= 0 && hr <= 23) {
+              blocks[Math.floor(hr / 6)].value += (hoursMap[hourKeys[hk]] || 0);
+            }
+          }
+          var pBlk = 0;
+          for (var b = 1; b < blocks.length; b++) if (blocks[b].value > blocks[pBlk].value) pBlk = b;
+          var blkPts = blocks.map(function (bl, idx) {
+            return { key: bl.label, shortLabel: bl.label, value: bl.value, isLatest: idx === pBlk };
+          });
+          histViews.push({
+            id: "rhythm",
+            kind: "detail",
+            chartType: "bars_vertical",
+            title: "RECENT UTC HOURS",
+            primary: blocks[pBlk].label + " UTC",
+            contextLine: "RECENT " + hourKeys.length + "H · ALL EVENTS",
+            points: blkPts,
+            detailLines: ["PEAK WINDOW: " + blocks[pBlk].value + " EVENTS"]
+          });
+        }
+
+        // Proposal 1B: 4-Week Momentum (strictly >= 5 weeks with known interest totals; never fabricates suppressed weeks)
+        var wt = Array.isArray(summary.weeklyTrend) ? summary.weeklyTrend : [];
+        if (wt.length >= 5) {
+          var latestW = wt[wt.length - 1];
+          var prior4 = wt.slice(wt.length - 5, wt.length - 1);
+          var priorSum = 0;
+          for (var pw = 0; pw < prior4.length; pw++) priorSum += (prior4[pw].interest_known_total || 0);
+          var avg4 = priorSum / 4;
+          if (avg4 > 0) {
+            var curVal = latestW.interest_known_total || 0;
+            var pctDelta = Math.round(((curVal - avg4) / avg4) * 100);
+            var deltaLabel = pctDelta > 8 ? ("+" + pctDelta + "%") : (pctDelta < -8 ? (pctDelta + "%") : "STEADY");
+            var momPts = prior4.concat([latestW]).map(function (wkItem, idx) {
+              return {
+                key: wkItem.week_start,
+                shortLabel: wkItem.week_start.slice(5),
+                value: wkItem.interest_known_total || 0,
+                isLatest: idx === 4
+              };
+            });
+            histViews.push({
+              id: "momentum",
+              kind: "detail",
+              chartType: "bars_vertical",
+              title: "4-WK MOMENTUM",
+              primary: deltaLabel,
+              contextLine: "LATEST WK VS 4-WK AVG (" + Math.round(avg4) + ")",
+              points: momPts,
+              detailLines: ["LATEST: " + curVal + " CLICKS"]
+            });
+          }
+        }
+      }
+      return histViews;
+    }
+
+    // All other channels start with their canonical default overview (index 0)
+    var views = [{ id: "overview", kind: "default", title: "OVERVIEW" }];
+
+    // CH08 HOW THIS WORKS: Proposal 8A (Ledger Coverage) - ready immediately on ready or empty!
+    if (channelId === "docs") {
+      if (isEmptyOrReady) {
+        var activeMetrics = 0;
+        for (var m = 0; m < METRIC_CATALOG.length; m++) {
+          var mc = METRIC_CATALOG[m].code;
+          if (byCode[mc] && ((byCode[mc].exactSum || 0) > 0 || (byCode[mc].suppressedWeeks || 0) > 0)) {
+            activeMetrics += 1;
+          }
+        }
+        var wkCount = (summary.overview && summary.overview.weeksPublished) || 0;
+        var supCells = ((summary.overview && summary.overview.interestSuppressedCells) || 0) +
+                       ((summary.overview && summary.overview.discoverySuppressedCells) || 0);
+        views.push({
+          id: "ledger_coverage",
+          kind: "detail",
+          chartType: "ranked_bars",
+          title: "LEDGER COVERAGE",
+          primary: activeMetrics + " / 54",
+          contextLine: "ACTIVE SIGNALS OBSERVED",
+          rows: [
+            { label: "SIGNALS SEEN", value: activeMetrics + " OF 54", frac: Math.max(0.06, activeMetrics / 54) },
+            { label: "WEEKS STORED", value: wkCount + " / 104 MAX", frac: Math.max(0.06, Math.min(1, wkCount / 104)) },
+            { label: "SUPPRESSED <5", value: String(supCells) + " CELLS", frac: supCells > 0 ? Math.min(1, supCells / 20) : 0.04 }
+          ]
+        });
+      }
+      return views;
+    }
+
+    if (!isReady) return views;
+
+    // CH02 WEBSITE ACTIVITY: 2A (Category Share) + 2B (Hub Sections vs Artifacts & Tools)
+    if (channelId === "core") {
+      var gSections = 0, gProjects = 0, gContent = 0, gConsole = 0, gCreator = 0;
+      for (var k = 0; k < METRIC_CATALOG.length; k++) {
+        var item = METRIC_CATALOG[k];
+        var v = exact(item.code);
+        if (item.group === "section") gSections += v;
+        else if (item.group === "record" || item.group === "project_link") gProjects += v;
+        else if (item.group === "content") gContent += v;
+        else if (item.group === "console") gConsole += v;
+        else if (item.group === "creator") gCreator += v;
+      }
+      var totalInt = gSections + gProjects + gContent + gConsole + gCreator;
+      var catRows = [
+        { label: "HUB SECTIONS", count: gSections },
+        { label: "PROJECTS & LINKS", count: gProjects },
+        { label: "MEDIA & PORTALS", count: gContent },
+        { label: "CONSOLE CLICKS", count: gConsole },
+        { label: "CREATOR LINKS", count: gCreator }
+      ].filter(function (r) { return r.count > 0; }).sort(function (a, b) { return b.count - a.count; });
+
+      // 2A: non-overlapping 49-metric partition (discovery strictly excluded)
+      if (totalInt >= 20 && catRows.length >= 2) {
+        var topCat = catRows[0];
+        views.push({
+          id: "category_share",
+          kind: "detail",
+          chartType: "ranked_bars",
+          title: "WHERE CLICKS GO",
+          primary: pct(topCat.count, totalInt) + "% " + topCat.label.split(" ")[0],
+          contextLine: "SHARE OF " + totalInt + " SITE CLICKS",
+          rows: catRows.slice(0, 3).map(function (r) {
+            return { label: r.label, value: pct(r.count, totalInt) + "% (" + r.count + ")", frac: Math.max(0.10, r.count / topCat.count) };
+          })
+        });
+      }
+
+      // 2B: Hub Sections (7) vs Deeper Artifact Actions (42) - strict non-overlapping partition
+      var deeperActions = gProjects + gContent + gConsole + gCreator;
+      if (totalInt >= 25 && gSections > 0 && deeperActions > 0) {
+        var ratioStr = (deeperActions / gSections).toFixed(1) + "X";
+        views.push({
+          id: "hub_vs_artifacts",
+          kind: "detail",
+          chartType: "split_compare",
+          title: "HUB VS ARTIFACTS",
+          primary: ratioStr + " RATIO",
+          contextLine: "ARTIFACT CLICKS PER SECTION CLICK",
+          leftLabel: "HUB SECTIONS",
+          leftVal: gSections,
+          rightLabel: "ARTIFACTS",
+          rightVal: deeperActions,
+          footnote: "AGGREGATE ACTION RATIO ONLY"
+        });
+      }
+      return views;
+    }
+
+    // CH03 EXPLORE THE WEBSITE: 3A (All 7 Sections Spectrum) + 3B (Topic Balance)
+    if (channelId === "sections") {
+      var secList = [
+        { label: "AI", count: exact("area_ai") },
+        { label: "SOFTWARE", count: exact("area_software") },
+        { label: "THE LAB", count: exact("area_lab") },
+        { label: "MUSIC", count: exact("area_music") },
+        { label: "ELECTRONICS", count: exact("area_electronics") },
+        { label: "MECHANICAL", count: exact("area_mechanical") },
+        { label: "THE HUMAN", count: exact("area_human") }
+      ];
+      var secTotal = 0, secActive = 0;
+      for (var si = 0; si < secList.length; si++) {
+        secTotal += secList[si].count;
+        if (secList[si].count > 0) secActive += 1;
+      }
+      secList.sort(function (a, b) { return b.count - a.count || a.label.localeCompare(b.label); });
+
+      // 3A: Full 7-Section Spectrum
+      if (secActive >= 3 && secTotal >= 6) {
+        var maxSec = Math.max(1, secList[0].count);
+        views.push({
+          id: "all_sections",
+          kind: "detail",
+          chartType: "spectrum_7",
+          title: "ALL 7 SECTIONS",
+          primary: secActive + " / 7 ACTIVE",
+          contextLine: secTotal + " TOTAL SECTION CLICKS",
+          rows: secList.map(function (s) {
+            return { label: s.label.slice(0, 8), count: s.count, frac: s.count > 0 ? Math.max(0.10, s.count / maxSec) : 0.04 };
+          })
+        });
+      }
+
+      // 3B: Topic Balance (non-overlapping clusters of the 7 areas)
+      if (secTotal >= 20) {
+        var cTech = exact("area_software") + exact("area_ai") + exact("area_electronics") + exact("area_mechanical");
+        var cCreative = exact("area_music") + exact("area_lab");
+        var cHuman = exact("area_human");
+        var clusters = [
+          { label: "TECH & CODE", count: cTech },
+          { label: "MUSIC & LAB", count: cCreative },
+          { label: "THE HUMAN", count: cHuman }
+        ].filter(function (c) { return c.count > 0; }).sort(function (a, b) { return b.count - a.count; });
+        if (clusters.length >= 2) {
+          views.push({
+            id: "domain_clusters",
+            kind: "detail",
+            chartType: "ranked_bars",
+            title: "TOPIC BALANCE",
+            primary: pct(clusters[0].count, secTotal) + "% " + clusters[0].label.split(" ")[0],
+            contextLine: "GROUPED SECTION CLICKS",
+            rows: clusters.map(function (c) {
+              return { label: c.label, value: pct(c.count, secTotal) + "% (" + c.count + ")", frac: Math.max(0.10, c.count / clusters[0].count) };
+            })
+          });
+        }
+      }
+      return views;
+    }
+
+    // CH04 PROJECTS & RECORDS: 4A (Record Opens vs Outbound Links) + 4B (Sandwich Studio Links)
+    if (channelId === "projects") {
+      var pairs = [
+        {
+          label: "SANDWICH STUDIO",
+          opens: exact("record_software_sandwich_studio"),
+          links: sumCodes(["link_sandwich_studio_github", "link_sandwich_studio_release", "link_sandwich_studio_issues"])
+        },
+        {
+          label: "AI MADPAKKEN",
+          opens: exact("record_ai_madpakken"),
+          links: exact("link_ai_madpakken_github")
+        },
+        {
+          label: "THEME PARK W11",
+          opens: exact("record_software_theme_park_world"),
+          links: exact("link_theme_park_world_github")
+        },
+        {
+          label: "MUSIC ARCHIVE",
+          opens: sumCodes(["record_music_cathedral", "record_music_workshop"]),
+          links: sumCodes(["link_album_zero", "link_album_one", "link_dans_workshop_suno"])
+        }
+      ];
+      var totOpens = 0, totLinks = 0;
+      for (var pi = 0; pi < pairs.length; pi++) {
+        totOpens += pairs[pi].opens;
+        totLinks += pairs[pi].links;
+      }
+      var activePairs = pairs.filter(function (p) { return (p.opens + p.links) > 0; })
+        .sort(function (a, b) { return (b.opens + b.links) - (a.opens + a.links); });
+
+      // 4A: Record Opens vs Outbound Link Clicks (never claims downloads or usage)
+      if ((totOpens + totLinks) >= 15 && totLinks >= 3 && activePairs.length >= 1) {
+        var maxPair = 1;
+        for (var mp = 0; mp < Math.min(3, activePairs.length); mp++) {
+          maxPair = Math.max(maxPair, activePairs[mp].opens, activePairs[mp].links);
+        }
+        views.push({
+          id: "records_vs_links",
+          kind: "detail",
+          chartType: "paired_bars",
+          title: "RECORDS VS LINKS",
+          primary: totOpens + " / " + totLinks,
+          contextLine: "RECORD OPENS VS LINK CLICKS",
+          rows: activePairs.slice(0, 3).map(function (p) {
+            return {
+              label: p.label.slice(0, 12),
+              aVal: p.opens,
+              bVal: p.links,
+              aFrac: p.opens > 0 ? Math.max(0.10, p.opens / maxPair) : 0.04,
+              bFrac: p.links > 0 ? Math.max(0.10, p.links / maxPair) : 0.04
+            };
+          })
+        });
+      }
+
+      // 4B: Sandwich Studio Outbound Link Split (Code vs Releases vs Issues - strictly link clicks)
+      var ssCode = exact("link_sandwich_studio_github");
+      var ssRel = exact("link_sandwich_studio_release");
+      var ssIss = exact("link_sandwich_studio_issues");
+      var ssTot = ssCode + ssRel + ssIss;
+      var ssRows = [
+        { label: "CODE REPO", count: ssCode },
+        { label: "RELEASES PAGE", count: ssRel },
+        { label: "ISSUES PAGE", count: ssIss }
+      ].sort(function (a, b) { return b.count - a.count; });
+      var ssActive = ssRows.filter(function (r) { return r.count > 0; }).length;
+      if (ssTot >= 6 && (ssActive >= 2 || ssTot >= 10)) {
+        views.push({
+          id: "sandwich_links",
+          kind: "detail",
+          chartType: "ranked_bars",
+          title: "SANDWICH LINKS",
+          primary: ssTot + " LINK CLICKS",
+          contextLine: "OUTBOUND CLICKS · NOT DOWNLOADS",
+          rows: ssRows.map(function (r) {
+            return { label: r.label, value: r.count + " (" + pct(r.count, ssTot) + "%)", frac: r.count > 0 ? Math.max(0.10, r.count / Math.max(1, ssRows[0].count)) : 0.04 };
+          })
+        });
+      }
+      return views;
+    }
+
+    // CH05 MUSIC & INTERACTIVE EXPERIENCES: 5A (Action Types) + 5B (Album Zero vs One) + 5C (Console vs Breach)
+    if (channelId === "content") {
+      // 5A: Strict non-overlapping partition of the 8 content metrics
+      var mAudio = sumCodes(["action_audio_albums_play", "action_audio_case_study_play"]);
+      var mRead = exact("action_case_study_pdf_read");
+      var mDownload = sumCodes(["action_case_study_pdf_download", "action_audio_albums_download", "action_audio_case_study_download"]);
+      var mPortal = sumCodes(["entry_registrar_console", "entry_breach_tool"]);
+      var mTot = mAudio + mRead + mDownload + mPortal;
+      var mRows = [
+        { label: "AUDIO PLAYS", count: mAudio },
+        { label: "PDF READS", count: mRead },
+        { label: "FILE SAVES", count: mDownload },
+        { label: "TOOL LAUNCHES", count: mPortal }
+      ].filter(function (r) { return r.count > 0; }).sort(function (a, b) { return b.count - a.count; });
+
+      if (mTot >= 12 && mRows.length >= 2) {
+        views.push({
+          id: "modality_split",
+          kind: "detail",
+          chartType: "ranked_bars",
+          title: "ACTION TYPES",
+          primary: mTot + " ACTIONS",
+          contextLine: "MEDIA & PORTAL BREAKDOWN",
+          rows: mRows.slice(0, 3).map(function (r) {
+            return { label: r.label, value: pct(r.count, mTot) + "% (" + r.count + ")", frac: Math.max(0.10, r.count / mRows[0].count) };
+          })
+        });
+      }
+
+      // 5B: Album Zero vs Album One (strict non-overlapping hub + console album clicks)
+      var aZero = sumCodes(["link_album_zero", "console_album_zero_button", "console_link_album_zero", "console_link_album_zero_visual"]);
+      var aOne = sumCodes(["link_album_one", "console_album_one_button", "console_link_album_one", "console_link_album_one_visual"]);
+      if ((aZero + aOne) >= 6) {
+        views.push({
+          id: "album_compare",
+          kind: "detail",
+          chartType: "split_compare",
+          title: "ALBUM ZERO VS ONE",
+          primary: aZero + " VS " + aOne,
+          contextLine: "HUB & CONSOLE LINK CLICKS",
+          leftLabel: "ALBUM ZERO",
+          leftVal: aZero,
+          rightLabel: "ALBUM ONE",
+          rightVal: aOne,
+          footnote: "CLICKS ONLY · NOT STREAM PLAYS"
+        });
+      }
+
+      // 5C: Interactive Portals (Registrar Console vs Breach Tool + top console click)
+      var pConsole = exact("entry_registrar_console");
+      var pBreach = exact("entry_breach_tool");
+      if ((pConsole + pBreach) >= 6) {
+        var consoleExtras = [
+          { label: "SOURCE MAT.", count: exact("console_link_source_materials") },
+          { label: "KEEPER LINK", count: exact("console_link_keeper") },
+          { label: "ALBUM ZERO", count: exact("console_album_zero_button") + exact("console_link_album_zero") },
+          { label: "ALBUM ONE", count: exact("console_album_one_button") + exact("console_link_album_one") }
+        ].sort(function (a, b) { return b.count - a.count; });
+        var foot = consoleExtras[0].count > 0
+          ? ("TOP IN CONSOLE: " + consoleExtras[0].label + " (" + consoleExtras[0].count + ")")
+          : "BREACH GAMEPLAY NEVER TRACKED";
+        views.push({
+          id: "interactive_portals",
+          kind: "detail",
+          chartType: "split_compare",
+          title: "CONSOLE VS BREACH",
+          primary: pConsole + " VS " + pBreach,
+          contextLine: "INTERACTIVE LAUNCH CLICKS",
+          leftLabel: "CONSOLE",
+          leftVal: pConsole,
+          rightLabel: "BREACH TOOL",
+          rightVal: pBreach,
+          footnote: foot
+        });
+      }
+      return views;
+    }
+
+    // CH06 CREATOR LINKS: 6A (Bio Cards vs External Platform Links)
+    if (channelId === "creator") {
+      var ghLink = exact("link_github_profile");
+      var liLink = exact("link_linkedin_profile") + exact("link_linkedin_contact");
+      var rdLink = exact("link_reddit_profile");
+      var totCreatorLinks = ghLink + liLink + rdLink;
+      var totBioCards = sumCodes(["record_human_identity", "record_human_github", "record_human_linkedin", "record_human_reddit"]);
+      if ((totCreatorLinks + totBioCards) >= 8) {
+        var platRows = [
+          { label: "GITHUB LINK", count: ghLink },
+          { label: "LINKEDIN LINKS", count: liLink },
+          { label: "REDDIT LINK", count: rdLink }
+        ].sort(function (a, b) { return b.count - a.count; });
+        var maxPlat = Math.max(1, platRows[0].count);
+        views.push({
+          id: "creator_platforms",
+          kind: "detail",
+          chartType: "ranked_bars",
+          title: "BIO VS LINKS",
+          primary: totBioCards + " / " + totCreatorLinks,
+          contextLine: "BIO CARDS VS EXTERNAL LINKS",
+          rows: platRows.map(function (r) {
+            return { label: r.label, value: String(r.count), frac: r.count > 0 ? Math.max(0.10, r.count / maxPlat) : 0.04 };
+          })
+        });
+      }
+      return views;
+    }
+
+    // CH07 HOW PEOPLE FOUND US: 7A (Known Sources Only, Excl. Unknown) + 7B (Weekly Source Leaders)
+    if (channelId === "discovery") {
+      var rSearch = exact("ref_search");
+      var rGithub = exact("ref_github");
+      var rSocial = exact("ref_social");
+      var rOther = exact("ref_other_external");
+      var rUnknown = exact("ref_unknown");
+      var knownTot = rSearch + rGithub + rSocial + rOther;
+
+      // 7A: Known Sources Only (explicitly excludes Unknown/Withheld without extrapolating it)
+      if (knownTot >= 5) {
+        var refRows = [
+          { label: "GITHUB", count: rGithub },
+          { label: "SEARCH", count: rSearch },
+          { label: "SOCIAL", count: rSocial },
+          { label: "OTHER WEB", count: rOther }
+        ].filter(function (r) { return r.count > 0; }).sort(function (a, b) { return b.count - a.count; });
+        views.push({
+          id: "known_sources",
+          kind: "detail",
+          chartType: "ranked_bars",
+          title: "KNOWN SOURCES",
+          primary: pct(refRows[0].count, knownTot) + "% " + refRows[0].label,
+          contextLine: "KNOWN ONLY · EXCL. " + rUnknown + " UNKNOWN",
+          rows: refRows.slice(0, 3).map(function (r) {
+            return { label: r.label, value: pct(r.count, knownTot) + "% (" + r.count + ")", frac: Math.max(0.10, r.count / refRows[0].count) };
+          })
+        });
+      }
+
+      // 7B: Weekly Source Leaders (strictly >= 3 weeks with a known discovery leader)
+      var discWeeks = (Array.isArray(summary.weeklyTrend) ? summary.weeklyTrend : []).filter(function (w) {
+        return Boolean(w.discovery_top_code && w.discovery_top_value > 0);
+      });
+      if (discWeeks.length >= 3) {
+        var shortRefName = {
+          ref_search: "SEARCH",
+          ref_github: "GITHUB",
+          ref_social: "SOCIAL",
+          ref_other_external: "OTHER WEB",
+          ref_unknown: "UNKNOWN"
+        };
+        var recent3 = discWeeks.slice(-3);
+        var maxWVal = 1;
+        for (var rw = 0; rw < recent3.length; rw++) if (recent3[rw].discovery_top_value > maxWVal) maxWVal = recent3[rw].discovery_top_value;
+        views.push({
+          id: "discovery_weekly",
+          kind: "detail",
+          chartType: "ranked_bars",
+          title: "WEEKLY LEADERS",
+          primary: recent3.length + " WKS",
+          contextLine: "TOP SOURCE PER RECORDED WEEK",
+          rows: recent3.map(function (w) {
+            var nm = shortRefName[w.discovery_top_code] || "UNKNOWN";
+            return {
+              label: w.week_start.slice(5) + " · " + nm,
+              value: String(w.discovery_top_value),
+              frac: Math.max(0.12, w.discovery_top_value / maxWVal)
+            };
+          })
+        });
+      }
+      return views;
+    }
+
+    return views;
+  }
+
   root.CathedralLedger = {
     DEFAULT_LEDGER_URL: DEFAULT_LEDGER_URL,
     SYNTHETIC_LEDGER_URL: SYNTHETIC_LEDGER_URL,
@@ -1396,6 +1958,7 @@
     evaluateLedgerStatus: evaluateLedgerStatus,
     mergeLiveSnapshot: mergeLiveSnapshot,
     selectActivityTimeline: selectActivityTimeline,
+    buildChannelDetailViews: buildChannelDetailViews,
     summarizeLedger: summarizeLedger,
     classifyCoreValueDensity: classifyCoreValueDensity,
     getChannelCoreReadout: getChannelCoreReadout,

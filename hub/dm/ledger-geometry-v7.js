@@ -96,13 +96,14 @@
 
   var TIMELINE_RESOLUTION_ORDER = ["auto", "hours", "days", "weeks", "months"];
 
-  function buildPhysicalLayout(viewIndex, geometryMode, cssWidth, cssHeight, activeResolution) {
+  function buildPhysicalLayout(viewIndex, geometryMode, cssWidth, cssHeight, activeResolution, detailMeta) {
     var view = CHANNEL_VIEWS[viewIndex] || CHANNEL_VIEWS[0];
     var mode = selectGeometryMode(cssWidth, cssHeight, geometryMode);
     var ctrls = getControlsForView(viewIndex);
     var placed = [];
     var isCompactTouch = (mode === "portrait" || mode === "landscape");
     var isHistoryView = (view.id === "history");
+    var dMeta = detailMeta && typeof detailMeta === "object" ? detailMeta : null;
 
     // Mathematically circular 1:1 Cathedral radial astrolabe across ALL viewports (desktop, portrait, landscape)!
     var coreCy = 0.5;
@@ -146,24 +147,26 @@
     }
 
     // Channel 01 (Activity Over Time): 2 mechanical radial arc controls in the left & right equatorial spaces!
-    // Left radial control = previous time resolution; Right radial control = next time resolution.
+    // Left radial control = previous scale/view; Right radial control = next scale/view.
     // Zero external buttons outside the circular instrument.
-    if (isHistoryView) {
-      var curRes = activeResolution || "auto";
-      var curIdx = TIMELINE_RESOLUTION_ORDER.indexOf(curRes);
-      if (curIdx < 0) curIdx = 0;
-      var prevRes = TIMELINE_RESOLUTION_ORDER[(curIdx - 1 + TIMELINE_RESOLUTION_ORDER.length) % TIMELINE_RESOLUTION_ORDER.length];
-      var nextRes = TIMELINE_RESOLUTION_ORDER[(curIdx + 1) % TIMELINE_RESOLUTION_ORDER.length];
-      var eqRMin = isCompactTouch ? 0.264 : 0.268;
-      var eqRMax = isCompactTouch ? 0.450 : 0.436;
-      var eqRMid = (eqRMin + eqRMax) * 0.5;
+    var eqRMin = isCompactTouch ? 0.264 : 0.268;
+    var eqRMax = isCompactTouch ? 0.450 : 0.436;
+    var eqRMid = (eqRMin + eqRMax) * 0.5;
+    var leftMidRad = 180 * DEG;
+    var rightMidRad = 0;
 
-      // Left equatorial radial sector (164 deg .. 196 deg)
-      var leftMidRad = 180 * DEG;
+    if (isHistoryView) {
+      var orderList = (dMeta && Array.isArray(dMeta.ids) && dMeta.ids.length > 1) ? dMeta.ids : TIMELINE_RESOLUTION_ORDER;
+      var curRes = activeResolution || "auto";
+      var curIdx = orderList.indexOf(curRes);
+      if (curIdx < 0) curIdx = 0;
+      var prevRes = orderList[(curIdx - 1 + orderList.length) % orderList.length];
+      var nextRes = orderList[(curIdx + 1) % orderList.length];
+
       placed.push({
         id: "res-prev",
         lines: ["< PREV", "SCALE"],
-        ariaLabel: "Previous time resolution (" + prevRes + ")",
+        ariaLabel: "Previous time view (" + prevRes + ")",
         action: "resolution_step",
         step: -1,
         targetResolution: prevRes,
@@ -180,16 +183,58 @@
         cy: coreCy + Math.sin(leftMidRad) * eqRMid
       });
 
-      // Right equatorial radial sector (-16 deg .. +16 deg)
-      var rightMidRad = 0;
       placed.push({
         id: "res-next",
         lines: ["NEXT >", "SCALE"],
-        ariaLabel: "Next time resolution (" + nextRes + ")",
+        ariaLabel: "Next time view (" + nextRes + ")",
         action: "resolution_step",
         step: 1,
         targetResolution: nextRes,
         isResolutionControl: true,
+        accent: PALETTE.concordBright,
+        shape: "arc",
+        coreCx: 0.5,
+        coreCy: coreCy,
+        rMin: eqRMin,
+        rMax: eqRMax,
+        aStartDeg: -16,
+        aEndDeg: 16,
+        cx: 0.5 + Math.cos(rightMidRad) * eqRMid,
+        cy: coreCy + Math.sin(rightMidRad) * eqRMid
+      });
+    } else if (view.id !== "index" && dMeta && dMeta.count > 1) {
+      // Channels 02..08: show left/right mechanical controls ONLY when multiple meaningful detail views are unlocked!
+      var prevIdxD = (dMeta.index - 1 + dMeta.count) % dMeta.count;
+      var nextIdxD = (dMeta.index + 1) % dMeta.count;
+
+      placed.push({
+        id: "detail-prev",
+        lines: ["< PREV", "VIEW"],
+        ariaLabel: "Previous detail view (" + (prevIdxD + 1) + " of " + dMeta.count + ")",
+        action: "detail_step",
+        step: -1,
+        targetDetailIndex: prevIdxD,
+        isDetailControl: true,
+        accent: PALETTE.concordBright,
+        shape: "arc",
+        coreCx: 0.5,
+        coreCy: coreCy,
+        rMin: eqRMin,
+        rMax: eqRMax,
+        aStartDeg: 164,
+        aEndDeg: 196,
+        cx: 0.5 + Math.cos(leftMidRad) * eqRMid,
+        cy: coreCy + Math.sin(leftMidRad) * eqRMid
+      });
+
+      placed.push({
+        id: "detail-next",
+        lines: ["NEXT >", "VIEW"],
+        ariaLabel: "Next detail view (" + (nextIdxD + 1) + " of " + dMeta.count + ")",
+        action: "detail_step",
+        step: 1,
+        targetDetailIndex: nextIdxD,
+        isDetailControl: true,
         accent: PALETTE.concordBright,
         shape: "arc",
         coreCx: 0.5,

@@ -286,10 +286,13 @@
     return s.slice(0, 18).toUpperCase();
   }
 
-  function extractCoreInfo(viewIndex, summary, status, timelineResolution) {
+  function extractCoreInfo(viewIndex, summary, status, timelineResolution, detailIndex) {
     var Ledger = root.CathedralLedger;
     var Geo = getGeo();
     var view = Geo.CHANNEL_VIEWS[viewIndex] || Geo.CHANNEL_VIEWS[0];
+    var detailViews = (Ledger && typeof Ledger.buildChannelDetailViews === "function")
+      ? Ledger.buildChannelDetailViews(view.id, summary, status)
+      : [{ id: "overview", kind: "default", title: "OVERVIEW" }];
 
     var badge = "OFFLINE";
     if (status) {
@@ -309,7 +312,44 @@
       return {
         code: "TOPICS", title: "ALL TOPICS", shortTitle: "ALL TOPICS", primary: "8 TOPICS",
         contextLine: "CHOOSE A SECTOR",
-        sub: badge, detailLines: ["SELECT ANY TOPIC", "2 SECTORS UNASSEMBLED"], bars: []
+        sub: badge, detailLines: ["SELECT ANY TOPIC", "2 SECTORS UNASSEMBLED"], bars: [],
+        detailViews: detailViews, activeDetailIndex: 0, activeDetail: null
+      };
+    }
+
+    // Resolve active detail lens for CH01 (by timelineResolution id) or CH02..08 (by clamped detailIndex)
+    var activeDetailIdx = 0;
+    var activeDetail = null;
+    if (view.id === "history") {
+      var reqKey = timelineResolution || "auto";
+      var foundIdx = -1;
+      for (var dv = 0; dv < detailViews.length; dv++) {
+        if (detailViews[dv].id === reqKey) { foundIdx = dv; break; }
+      }
+      activeDetailIdx = foundIdx >= 0 ? foundIdx : 0;
+      activeDetail = detailViews[activeDetailIdx] || detailViews[0];
+    } else {
+      var dIdx = Math.max(0, Math.min(detailViews.length - 1, Number(detailIndex) || 0));
+      activeDetailIdx = dIdx;
+      activeDetail = detailViews[activeDetailIdx] || detailViews[0];
+    }
+
+    // If a non-default data-exploration detail lens is selected (e.g. 1A, 1B, 2A..8A), return its curated readout directly!
+    if (activeDetail && activeDetail.kind === "detail") {
+      var posTag = (activeDetailIdx + 1) + "/" + detailViews.length;
+      return {
+        code: view.code,
+        title: activeDetail.title || view.title,
+        shortTitle: activeDetail.title || view.shortTitle,
+        primary: formatCompactPrimary(activeDetail.primary),
+        contextLine: posTag + " · " + (activeDetail.contextLine || activeDetail.title),
+        sub: badge,
+        detailLines: activeDetail.detailLines || [],
+        bars: [],
+        timeline: activeDetail.chartType === "bars_vertical" ? { scale: activeDetail.id, points: activeDetail.points || [] } : null,
+        detailViews: detailViews,
+        activeDetailIndex: activeDetailIdx,
+        activeDetail: activeDetail
       };
     }
 
@@ -399,27 +439,36 @@
               : "NO DATA")
           : readout.primary);
     var primaryShort = formatCompactPrimary(rawPrimary);
+    var posPrefix = (detailViews.length > 1 && view.id !== "history") ? ("1/" + detailViews.length + " · ") : "";
     return {
       code: view.code,
       title: view.title,
       shortTitle: view.shortTitle,
       primary: primaryShort,
-      contextLine: contextLine,
+      contextLine: posPrefix + contextLine,
       sub: badge,
       detailLines: detailLines,
       bars: bars,
-      timeline: timeline
+      timeline: timeline,
+      detailViews: detailViews,
+      activeDetailIndex: activeDetailIdx,
+      activeDetail: activeDetail
     };
   }
 
-  function bakeLedgerView(viewIndex, summary, status, baseResolution, maxParticles, geometryMode, cssWidth, cssHeight, timelineResolution) {
+  function bakeLedgerView(viewIndex, summary, status, baseResolution, maxParticles, geometryMode, cssWidth, cssHeight, timelineResolution, detailIndex) {
     var t0 = typeof performance !== "undefined" ? performance.now() : Date.now();
     var Geo = getGeo();
     var P = Geo.PALETTE;
-    var layout = Geo.buildPhysicalLayout(viewIndex, geometryMode, cssWidth, cssHeight, timelineResolution || "auto");
+    var info = extractCoreInfo(viewIndex, summary, status, timelineResolution || "auto", detailIndex || 0);
+    var detailMeta = {
+      count: info.detailViews ? info.detailViews.length : 1,
+      index: info.activeDetailIndex || 0,
+      ids: info.detailViews ? info.detailViews.map(function (d) { return d.id; }) : null
+    };
+    var layout = Geo.buildPhysicalLayout(viewIndex, geometryMode, cssWidth, cssHeight, timelineResolution || "auto", detailMeta);
     var mode = layout.mode;
     var view = layout.view;
-    var info = extractCoreInfo(viewIndex, summary, status, timelineResolution || "auto");
 
     // Strictly square 1:1 bake on ALL viewports (desktop, portrait, landscape) -> mathematically circular!
     var baseRes = Math.max(512, Math.min(1024, Math.round(baseResolution || 768)));
@@ -461,8 +510,9 @@
       pxRect(ctx, bx - fine * 0.5, by - fine * 0.5, fine, fine, P.black);
     }
     // Subtle dashed indicators for the 2 intentionally unassembled fictional sectors (left & right equator)
-    // On Channel 01 (Activity Over Time), those two equatorial spaces host the mechanical < PREV / NEXT > resolution controls!
-    if (view.id !== "history") {
+    // Whenever left/right radial controls are active (CH01 scales or unlocked CH02..08 detail views), those sectors host them!
+    var hasEqControls = layout.controls.some(function (c) { return Boolean(c.isResolutionControl || c.isDetailControl); });
+    if (!hasEqControls) {
       drawPixelArc(ctx, coreCx, coreCy, w * 0.354, -18 * DEG, 18 * DEG, fine, P.goldDim, 10);
       drawPixelArc(ctx, coreCx, coreCy, w * 0.354, 162 * DEG, 198 * DEG, fine, P.goldDim, 10);
     }
@@ -522,8 +572,10 @@
 
     pxRect(ctx, coreCx - 82 * cs, coreCy - 2 * cs, 164 * cs, Math.max(2, fine), P.gold);
 
-    // Baked central-core chart for 01 Activity Over Time (Hours -> Days -> Weeks -> Months)
-    if (view.id === "history" && info.timeline && info.timeline.points && info.timeline.points.length > 0) {
+    // Baked central-core visualizations:
+    // 1. Vertical bar chart (01 Activity Over Time + 1A UTC Rhythm + 1B 4-Week Momentum)
+    var ad = info.activeDetail && info.activeDetail.kind === "detail" ? info.activeDetail : null;
+    if ((view.id === "history" || (ad && ad.chartType === "bars_vertical")) && info.timeline && info.timeline.points && info.timeline.points.length > 0) {
       var pts = info.timeline.points;
       var chartW = 166 * cs;
       var chartH = 52 * cs;
@@ -532,7 +584,6 @@
       var maxPt = 1;
       for (var mp = 0; mp < pts.length; mp++) if (pts[mp].value > maxPt) maxPt = pts[mp].value;
 
-      // Baseline axis
       pxRect(ctx, chartX0, chartBaseY, chartW, Math.max(2, fine), P.goldDim);
 
       var gap = Math.max(3 * cs, chartW * 0.03);
@@ -550,7 +601,6 @@
         pxRect(ctx, bx, by, barW, bh, col);
       }
 
-      // Crisp axis start/end labels + peak indicator
       ctx.font = "700 " + Math.max(9.5, Math.round(10.5 * cs)) + "px Consolas, monospace";
       ctx.fillStyle = P.goldBright;
       ctx.textAlign = "left";
@@ -559,6 +609,91 @@
       ctx.fillText(pts[pts.length - 1].shortLabel, chartX0 + chartW, chartBaseY + 13 * cs);
       ctx.fillStyle = P.concord;
       ctx.fillText("PEAK " + maxPt, chartX0 + chartW, chartBaseY - chartH - 4 * cs);
+      ctx.textAlign = "center";
+    } else if (ad && ad.chartType === "ranked_bars" && ad.rows && ad.rows.length > 0) {
+      // 2. Ranked horizontal proportional bars (2A, 3B, 4B, 5A, 6A, 7A, 7B, 8A)
+      var rRows = ad.rows.slice(0, 3);
+      var rTrackW = 154 * cs;
+      var rBarH = Math.max(3, Math.round(4.5 * cs));
+      for (var ri = 0; ri < rRows.length; ri++) {
+        var ry = coreCy + (16 + ri * 26) * cs;
+        ctx.font = "700 " + Math.max(10, Math.round(12 * cs)) + "px Consolas, monospace";
+        ctx.fillStyle = ri === 0 ? P.concordBright : P.goldBright;
+        ctx.textAlign = "left";
+        ctx.fillText(rRows[ri].label, coreCx - rTrackW * 0.5, ry);
+        ctx.fillStyle = "#FFFFFF";
+        ctx.textAlign = "right";
+        ctx.fillText(rRows[ri].value, coreCx + rTrackW * 0.5, ry);
+        pxRect(ctx, coreCx - rTrackW * 0.5, ry + 8 * cs, rTrackW, rBarH, P.steel);
+        pxRect(ctx, coreCx - rTrackW * 0.5, ry + 8 * cs, Math.max(6 * cs, rTrackW * rRows[ri].frac), rBarH, ri === 0 ? P.concordBright : P.gold);
+      }
+      ctx.textAlign = "center";
+    } else if (ad && ad.chartType === "split_compare") {
+      // 3. Head-to-head counterweight split bar (2B, 5B, 5C)
+      var sTrackW = 160 * cs;
+      var sBarH = Math.max(8, Math.round(12 * cs));
+      var lVal = ad.leftVal || 0;
+      var rVal = ad.rightVal || 0;
+      var totLR = Math.max(1, lVal + rVal);
+      var lFrac = Math.max(0.08, Math.min(0.92, lVal / totLR));
+      var lW = Math.round(sTrackW * lFrac);
+      var sX0 = coreCx - sTrackW * 0.5;
+      var sY = coreCy + 28 * cs;
+
+      ctx.font = "700 " + Math.max(10, Math.round(12 * cs)) + "px Consolas, monospace";
+      ctx.textAlign = "left";
+      ctx.fillStyle = P.goldBright;
+      ctx.fillText(ad.leftLabel + ": " + lVal, sX0, sY - 12 * cs);
+      ctx.textAlign = "right";
+      ctx.fillStyle = P.concordBright;
+      ctx.fillText(ad.rightLabel + ": " + rVal, sX0 + sTrackW, sY - 12 * cs);
+
+      pxRect(ctx, sX0, sY, lW - fine, sBarH, P.goldBright);
+      pxRect(ctx, sX0 + lW + fine, sY, Math.max(4, sTrackW - lW - fine), sBarH, P.concordBright);
+
+      ctx.textAlign = "center";
+      ctx.font = "700 " + Math.max(9.5, Math.round(10.5 * cs)) + "px Consolas, monospace";
+      ctx.fillStyle = P.concord;
+      ctx.fillText(ad.footnote || "AGGREGATE COUNTS", coreCx, sY + 28 * cs);
+    } else if (ad && ad.chartType === "spectrum_7" && ad.rows && ad.rows.length > 0) {
+      // 4. Compact 7-domain horizontal spectrum (3A: All 7 Sections)
+      var spRows = ad.rows.slice(0, 7);
+      var spX0 = coreCx - 82 * cs;
+      var spBarX = coreCx - 16 * cs;
+      var spBarW = 74 * cs;
+      var spBarH = Math.max(3, Math.round(4 * cs));
+      ctx.font = "700 " + Math.max(9, Math.round(10 * cs)) + "px Consolas, monospace";
+      for (var si = 0; si < spRows.length; si++) {
+        var sy = coreCy + (11 + si * 11.5) * cs;
+        ctx.textAlign = "left";
+        ctx.fillStyle = si === 0 ? P.concordBright : P.goldBright;
+        ctx.fillText(spRows[si].label, spX0, sy);
+        pxRect(ctx, spBarX, sy - spBarH * 0.5, spBarW, spBarH, P.steel);
+        pxRect(ctx, spBarX, sy - spBarH * 0.5, Math.max(3 * cs, spBarW * spRows[si].frac), spBarH, si === 0 ? P.concordBright : P.gold);
+        ctx.textAlign = "right";
+        ctx.fillStyle = "#FFFFFF";
+        ctx.fillText(String(spRows[si].count), coreCx + 82 * cs, sy);
+      }
+      ctx.textAlign = "center";
+    } else if (ad && ad.chartType === "paired_bars" && ad.rows && ad.rows.length > 0) {
+      // 5. Dual-tone paired bars (4A: Record Opens in Gold vs Outbound Links in Concord)
+      var pRows = ad.rows.slice(0, 3);
+      var pTrackW = 154 * cs;
+      var pBarH = Math.max(2.5, Math.round(3.5 * cs));
+      for (var pi = 0; pi < pRows.length; pi++) {
+        var py = coreCy + (15 + pi * 26) * cs;
+        ctx.font = "700 " + Math.max(9.5, Math.round(11.5 * cs)) + "px Consolas, monospace";
+        ctx.textAlign = "left";
+        ctx.fillStyle = "#FFFFFF";
+        ctx.fillText(pRows[pi].label, coreCx - pTrackW * 0.5, py);
+        ctx.textAlign = "right";
+        ctx.fillStyle = P.goldBright;
+        ctx.fillText("R:" + pRows[pi].aVal + "  L:" + pRows[pi].bVal, coreCx + pTrackW * 0.5, py);
+        pxRect(ctx, coreCx - pTrackW * 0.5, py + 6 * cs, pTrackW, pBarH, P.steel);
+        pxRect(ctx, coreCx - pTrackW * 0.5, py + 6 * cs, Math.max(4 * cs, pTrackW * pRows[pi].aFrac), pBarH, P.goldBright);
+        pxRect(ctx, coreCx - pTrackW * 0.5, py + 11 * cs, pTrackW, pBarH, P.steel);
+        pxRect(ctx, coreCx - pTrackW * 0.5, py + 11 * cs, Math.max(4 * cs, pTrackW * pRows[pi].bFrac), pBarH, P.concordBright);
+      }
       ctx.textAlign = "center";
     } else {
       // Baked real metric lines + proportional horizontal distribution bars inside core

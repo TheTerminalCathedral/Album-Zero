@@ -1107,3 +1107,167 @@ test("V7-15. [Digital Matter Refinement] Magic 8-Ball core_detail transition, ho
   assert.equal(h.byId.get("v7-canvas-host").style.width, "412px");
   assert.equal(h.byId.get("v7-canvas-host").style.height, "412px");
 });
+
+test("V7-16. [Data Exploration Detail Views] All 14 approved proposals (1A..8A), readiness gates, sparse/missing/mature scenarios & non-overlapping math", async () => {
+  const ctx = loadV7Modules();
+  const L = ctx.CathedralLedger;
+
+  // --- SCENARIO A: MISSING / UNAVAILABLE DATA ---
+  const emptySummary = L.summarizeLedger({ schema_version: 2, ledger_kind: "public_observation_ledger", small_count_threshold: 1, published_at: null, weeks: {} });
+  for (const ch of ["core", "sections", "projects", "content", "creator", "discovery", "docs"]) {
+    const unavailViews = L.buildChannelDetailViews(ch, emptySummary, { state: "unavailable" });
+    assert.equal(unavailViews.length, 1, `Unavailable state must not unlock detail views on ${ch}`);
+  }
+  // Empty state: CH08 (8A Ledger Coverage) is immediately ready with 0/54; CH02..07 remain at 1 view
+  assert.equal(L.buildChannelDetailViews("docs", emptySummary, { state: "empty" }).length, 2);
+  assert.equal(L.buildChannelDetailViews("docs", emptySummary, { state: "empty" })[1].primary, "0 / 54");
+  assert.equal(L.buildChannelDetailViews("core", emptySummary, { state: "empty" }).length, 1);
+
+  // --- SCENARIO B: SPARSE DAY-1 PRODUCTION DATA (area_lab: 4, ref_unknown: 3, 2 hours, 2 days) ---
+  const sparseLedger = {
+    schema_version: 2,
+    ledger_kind: "public_observation_ledger",
+    small_count_threshold: 1,
+    published_at: "2026-12-02T06:53:12.954Z",
+    weeks: {
+      "2026-11-30": {
+        week_start: "2026-11-30",
+        interest: { area_lab: 4 },
+        discovery: { ref_unknown: 3 }
+      }
+    }
+  };
+  const sparseSummary = L.summarizeLedger(sparseLedger);
+  const sparseStatus = {
+    state: "ready",
+    liveApplied: true,
+    timeBuckets: {
+      hours: { "2026-12-01T22": 5, "2026-12-02T06": 2 },
+      days: { "2026-12-01": 5, "2026-12-02": 2 }
+    }
+  };
+  // CH01 stays at 5 base scales (1A & 1B gated off!)
+  assert.equal(L.buildChannelDetailViews("history", sparseSummary, sparseStatus).length, 5);
+  // CH02..07 stay clean with ONLY 1 view (no clutter!)
+  for (const ch of ["core", "sections", "projects", "content", "creator", "discovery"]) {
+    assert.equal(L.buildChannelDetailViews(ch, sparseSummary, sparseStatus).length, 1, `Sparse Day-1 must gate off detail views on ${ch}`);
+  }
+  // CH08 unlocks 8A immediately with 2 / 54 active signals
+  const sparseDocs = L.buildChannelDetailViews("docs", sparseSummary, sparseStatus);
+  assert.equal(sparseDocs.length, 2);
+  assert.equal(sparseDocs[1].id, "ledger_coverage");
+  assert.equal(sparseDocs[1].primary, "2 / 54");
+
+  // --- SCENARIO C: MATURE MULTI-WEEK DATA (ALL 14 PROPOSALS UNLOCKED & VERIFIED) ---
+  const matureLedger = {
+    schema_version: 2,
+    ledger_kind: "public_observation_ledger",
+    small_count_threshold: 1,
+    published_at: "2026-12-02T07:00:00.000Z",
+    weeks: {
+      "2026-11-02": { week_start: "2026-11-02", interest: { area_ai: 10, area_software: 8 }, discovery: { ref_github: 6, ref_unknown: "<5" } },
+      "2026-11-09": { week_start: "2026-11-09", interest: { area_ai: 12, area_lab: 8 }, discovery: { ref_search: 7 } },
+      "2026-11-16": { week_start: "2026-11-16", interest: { area_software: 14, area_music: 6 }, discovery: { ref_github: 9 } },
+      "2026-11-23": { week_start: "2026-11-23", interest: { area_ai: 10, area_human: 6, area_electronics: 6 }, discovery: { ref_social: 8 } },
+      "2026-11-30": {
+        week_start: "2026-11-30",
+        interest: {
+          area_ai: 12, area_software: 10, area_lab: 8, area_music: 6,
+          record_software_sandwich_studio: 14, record_ai_madpakken: 8, record_software_theme_park_world: 6,
+          link_sandwich_studio_github: 7, link_sandwich_studio_release: 5, link_sandwich_studio_issues: 3,
+          link_ai_madpakken_github: 5, link_album_zero: 5, link_album_one: 4,
+          action_audio_albums_play: 6, action_case_study_pdf_read: 5, action_case_study_pdf_download: 4,
+          entry_registrar_console: 7, entry_breach_tool: 6,
+          console_link_source_materials: 5, console_album_zero_button: 3,
+          record_human_identity: 6, link_github_profile: 5, link_linkedin_profile: 4
+        },
+        discovery: { ref_github: 10, ref_search: 8, ref_unknown: 12 }
+      }
+    }
+  };
+  const matureSummary = L.summarizeLedger(matureLedger);
+  const matureStatus = {
+    state: "ready",
+    liveApplied: true,
+    timeBuckets: {
+      hours: { "2026-12-01T10": 4, "2026-12-01T14": 6, "2026-12-01T20": 9, "2026-12-02T01": 3 },
+      days: {
+        "2026-11-25": 5, "2026-11-26": 6, "2026-11-27": 4, "2026-11-28": 8,
+        "2026-11-29": 7, "2026-11-30": 10, "2026-12-01": 9
+      }
+    }
+  };
+
+  // CH01: 5 base scales + 1A (rhythm) + 1B (momentum) = 7 views!
+  const ch01 = L.buildChannelDetailViews("history", matureSummary, matureStatus);
+  assert.deepEqual(Array.from(ch01, (v) => v.id), ["auto", "hours", "days", "weeks", "months", "rhythm", "momentum"]);
+  assert.match(ch01[5].contextLine, /ALL EVENTS/, "1A must honestly label combined rolling time_buckets as ALL EVENTS");
+  // CH02: overview + 2A (category_share) + 2B (hub_vs_artifacts) = 3 views!
+  const ch02 = L.buildChannelDetailViews("core", matureSummary, matureStatus);
+  assert.deepEqual(Array.from(ch02, (v) => v.id), ["overview", "category_share", "hub_vs_artifacts"]);
+  assert.equal(ch02[2].footnote, "AGGREGATE ACTION RATIO ONLY");
+  // CH03: overview + 3A (all_sections) + 3B (domain_clusters) = 3 views!
+  const ch03 = L.buildChannelDetailViews("sections", matureSummary, matureStatus);
+  assert.deepEqual(Array.from(ch03, (v) => v.id), ["overview", "all_sections", "domain_clusters"]);
+  assert.equal(ch03[1].rows.length, 7);
+  // CH04: overview + 4A (records_vs_links) + 4B (sandwich_links) = 3 views!
+  const ch04 = L.buildChannelDetailViews("projects", matureSummary, matureStatus);
+  assert.deepEqual(Array.from(ch04, (v) => v.id), ["overview", "records_vs_links", "sandwich_links"]);
+  assert.match(ch04[2].contextLine, /NOT DOWNLOADS/);
+  // CH05: overview + 5A (modality_split) + 5B (album_compare) + 5C (interactive_portals) = 4 views!
+  const ch05 = L.buildChannelDetailViews("content", matureSummary, matureStatus);
+  assert.deepEqual(Array.from(ch05, (v) => v.id), ["overview", "modality_split", "album_compare", "interactive_portals"]);
+  assert.equal(ch05[2].leftVal, 8); // link_album_zero (5) + console_album_zero_button (3)
+  assert.equal(ch05[2].rightVal, 4); // link_album_one (4)
+  // CH06: overview + 6A (creator_platforms) = 2 views!
+  const ch06 = L.buildChannelDetailViews("creator", matureSummary, matureStatus);
+  assert.deepEqual(Array.from(ch06, (v) => v.id), ["overview", "creator_platforms"]);
+  // CH07: overview + 7A (known_sources) + 7B (discovery_weekly) = 3 views!
+  const ch07 = L.buildChannelDetailViews("discovery", matureSummary, matureStatus);
+  assert.deepEqual(Array.from(ch07, (v) => v.id), ["overview", "known_sources", "discovery_weekly"]);
+  assert.match(ch07[1].contextLine, /EXCL\. 12 UNKNOWN/, "7A must keep Unknown referrers explicitly unknown");
+  // CH08: overview + 8A (ledger_coverage) = 2 views!
+  const ch08 = L.buildChannelDetailViews("docs", matureSummary, matureStatus);
+  assert.deepEqual(Array.from(ch08, (v) => v.id), ["overview", "ledger_coverage"]);
+
+  // --- INTEGRATED RUNTIME (MOBILE 412x915): verify controls appear ONLY when >1 view, bake all detail charts cleanly ---
+  const h = createIntegratedRuntimeHarness({
+    search: "?fixture=staging",
+    width: 412,
+    height: 915,
+    fetchImpl: () => Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve(matureLedger) })
+  });
+  await h.runtime.readyPromise;
+
+  // Test baking EVERY detail view on EVERY channel on mobile portrait (412x915)
+  for (let chIdx = 1; chIdx <= 7; chIdx++) {
+    h.runtime.navigateToChannel(chIdx);
+    const baseBaked = h.runtime.getLastBaked();
+    const totalViews = baseBaked.info.detailViews.length;
+    assert.ok(totalViews >= 2, `Mature fixture should unlock detail views on channel index ${chIdx}`);
+    const eqCtrls = baseBaked.layout.controls.filter((c) => c.action === "detail_step");
+    assert.equal(eqCtrls.length, 2, `Channel index ${chIdx} with ${totalViews} views must show left/right controls`);
+    for (let dIdx = 0; dIdx < totalViews; dIdx++) {
+      h.runtime.setDetailIndex(dIdx);
+      const dBaked = h.runtime.getLastBaked();
+      assert.equal(dBaked.width, dBaked.height, "Mobile detail view bake must stay 1:1 circular");
+      assert.ok(dBaked.activeCount > 0, `Channel ${chIdx} detail ${dIdx} must bake non-empty digital matter`);
+      assert.match(dBaked.info.contextLine, new RegExp(`^${dIdx + 1}/${totalViews} · `), "Core must display compact position indicator");
+    }
+  }
+
+  // Verify sparse Day-1 runtime hides left/right controls on CH02 (zero clutter!)
+  const sparseH = createIntegratedRuntimeHarness({
+    search: "?fixture=staging",
+    width: 412,
+    height: 915,
+    fetchImpl: () => Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve(sparseLedger) })
+  });
+  await sparseH.runtime.readyPromise;
+  sparseH.runtime.navigateToChannel(1); // CH02 Website Activity
+  assert.equal(
+    sparseH.runtime.getCurrentLayout().controls.filter((c) => c.action === "detail_step").length,
+    0,
+    "Sparse Day-1 CH02 must NOT display left/right detail controls"
+  );
+});

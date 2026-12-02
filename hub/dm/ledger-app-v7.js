@@ -47,6 +47,7 @@
   var enteredFromBreachGame = window.location.hash === "#breach-enter";
   var currentView = 0; // 01 ACTIVITY OVER TIME (promoted default entry across all paths)
   var currentTimelineResolution = "auto";
+  var currentDetailIndexByView = {};
   var currentLayout = null;
   var qualityCtrl = null;
   var diagOverlayEl = null;
@@ -155,6 +156,7 @@
     var baseRes = prof.bakedResolution || 768;
     var budget = Math.min(renderer.maxParticles || prof.particleCount || 16000, prof.particleCount || 16000);
 
+    var activeDetailIdx = currentDetailIndexByView[viewIndex] || 0;
     var baked = Baker.bakeLedgerView(
       viewIndex,
       currentSummary,
@@ -164,8 +166,12 @@
       dims.mode,
       dims.cssW,
       dims.cssH,
-      currentTimelineResolution
+      currentTimelineResolution,
+      activeDetailIdx
     );
+    if (baked && baked.info && typeof baked.info.activeDetailIndex === "number") {
+      currentDetailIndexByView[viewIndex] = baked.info.activeDetailIndex;
+    }
 
     lastBaked = baked;
     currentView = viewIndex;
@@ -193,17 +199,29 @@
   function activateControl(ctrl, ox, oy) {
     if (!ctrl || isExiting) return;
     if (ctrl.action === "channel" && typeof ctrl.targetView === "number") {
-      // Main channel change: existing full reconstruction
+      // Main channel change: existing full reconstruction (open target channel on its default overview)
+      currentDetailIndexByView[ctrl.targetView] = 0;
       bakeAndRender(ctrl.targetView, true, ox != null ? ox : 0.5, oy != null ? oy : 0.5);
+    } else if (ctrl.action === "detail_step" && typeof ctrl.targetDetailIndex === "number") {
+      // Detail view change (CH02..08): subtle Magic 8-Ball central material transformation + small control impulse
+      currentDetailIndexByView[currentView] = ctrl.targetDetailIndex;
+      var coreRD = currentLayout && currentLayout.core ? currentLayout.core.r : 0.242;
+      bakeAndRender(currentView, true, ox != null ? ox : ctrl.cx, oy != null ? oy : ctrl.cy, {
+        transitionStyle: "core_detail",
+        coreRadius: coreRD
+      });
+      if (lastBaked && lastBaked.info) {
+        announce(lastBaked.info.title + ": " + lastBaked.info.primary + ". " + lastBaked.info.contextLine);
+      }
     } else if (ctrl.action === "resolution_step" && ctrl.targetResolution) {
-      // Detail change: subtle Magic 8-Ball central material transformation + small physical control response
+      // Detail change (CH01 scales + conditional 1A/1B): subtle Magic 8-Ball central material transformation + small control impulse
       currentTimelineResolution = ctrl.targetResolution;
       var coreR = currentLayout && currentLayout.core ? currentLayout.core.r : 0.242;
       bakeAndRender(currentView, true, ox != null ? ox : ctrl.cx, oy != null ? oy : ctrl.cy, {
         transitionStyle: "core_detail",
         coreRadius: coreR
       });
-      announce("Timeline resolution set to " + ctrl.targetResolution + ".");
+      announce("Timeline view set to " + ctrl.targetResolution + ".");
     } else if (ctrl.action === "resolution" && ctrl.resolution) {
       if (currentTimelineResolution !== ctrl.resolution) {
         currentTimelineResolution = ctrl.resolution;
@@ -929,9 +947,18 @@
       var coreR = currentLayout && currentLayout.core ? currentLayout.core.r : 0.242;
       bakeAndRender(currentView, true, 0.5, 0.5, { transitionStyle: "core_detail", coreRadius: coreR });
     },
+    getDetailIndex: function () { return currentDetailIndexByView[currentView] || 0; },
+    setDetailIndex: function (idx) {
+      currentDetailIndexByView[currentView] = Math.max(0, Number(idx) || 0);
+      var coreR = currentLayout && currentLayout.core ? currentLayout.core.r : 0.242;
+      bakeAndRender(currentView, true, 0.5, 0.5, { transitionStyle: "core_detail", coreRadius: coreR });
+    },
     pollLiveSnapshotOnce: pollLiveSnapshotOnce,
     isTextFallbackOpen: function () { return isTextFallbackOpen; },
-    navigateToChannel: function (viewIdx) { bakeAndRender(viewIdx, true, 0.5, 0.5); },
+    navigateToChannel: function (viewIdx) {
+      currentDetailIndexByView[viewIdx] = 0;
+      bakeAndRender(viewIdx, true, 0.5, 0.5);
+    },
     readyPromise: readyPromise
   };
 })();
