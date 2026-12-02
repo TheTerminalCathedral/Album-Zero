@@ -106,8 +106,9 @@
     { code: "ref_unknown", group: "discovery", label: "Unknown or withheld referrer", description: "Referrer was absent, stripped by browser/app privacy rules, or ambiguous (never claimed as direct)." }
   ];
 
-  // Canonical 35-metric Breach gameplay catalog (separate namespace; spoiler-free public codes)
+  // Canonical 36-metric Breach gameplay catalog (35 existing metrics + runs_started; spoiler-free public codes)
   var BREACH_METRIC_CODES = [
+    "runs_started",
     "runs_submitted", "outcome_standard", "outcome_anomalous", "outcome_deadlock", "outcome_abandoned",
     "depth_l1", "depth_l2", "depth_l3", "depth_gateway",
     "shards_recovered", "ciphers_recovered", "cores_recovered",
@@ -416,9 +417,17 @@
     var weeklyTrend = [];
     var monthlyMap = {};
     var breachTotals = {};
+    var breachLiveTotals = {};
+    var breachHistTotals = {};
+    var breachHasLiveActivity = false;
+    var breachHasHistoricalData = false;
     var breachSuppressedWeeks = 0;
     var breachWeeklyTrend = [];
-    for (var btInit = 0; btInit < BREACH_METRIC_CODES.length; btInit++) breachTotals[BREACH_METRIC_CODES[btInit]] = 0;
+    for (var btInit = 0; btInit < BREACH_METRIC_CODES.length; btInit++) {
+      breachTotals[BREACH_METRIC_CODES[btInit]] = 0;
+      breachLiveTotals[BREACH_METRIC_CODES[btInit]] = 0;
+      breachHistTotals[BREACH_METRIC_CODES[btInit]] = 0;
+    }
 
     for (var w = 0; w < sortedWeekKeys.length; w++) {
       var wkKey = sortedWeekKeys[w];
@@ -498,24 +507,42 @@
         discovery_top_value: wkDiscTopVal
       });
 
-      // Aggregate optional Breach gameplay namespace (only completed/unsuppressed weeks contribute detailed sums)
+      // Aggregate optional Breach gameplay namespace (separates live current-week vs completed historical weeks)
       if (wk.breach && typeof wk.breach === "object") {
         var wkBRuns = wk.breach.runs_submitted;
         if (wkBRuns === "<5") {
           breachSuppressedWeeks += 1;
-        } else if (typeof wkBRuns === "number" && wkBRuns > 0) {
+        } else if (wk.is_live === true) {
+          var liveSumAny = 0;
+          for (var lbci = 0; lbci < BREACH_METRIC_CODES.length; lbci++) {
+            var lbc = BREACH_METRIC_CODES[lbci];
+            var lbVal = wk.breach[lbc];
+            if (typeof lbVal === "number" && isFinite(lbVal) && lbVal > 0) {
+              breachTotals[lbc] += lbVal;
+              breachLiveTotals[lbc] += lbVal;
+              liveSumAny += lbVal;
+            }
+          }
+          if (liveSumAny > 0) breachHasLiveActivity = true;
+        } else {
+          var histSumAny = 0;
           for (var bci = 0; bci < BREACH_METRIC_CODES.length; bci++) {
             var bc = BREACH_METRIC_CODES[bci];
             var bVal = wk.breach[bc];
             if (typeof bVal === "number" && isFinite(bVal) && bVal > 0) {
               breachTotals[bc] += bVal;
+              breachHistTotals[bc] += bVal;
+              histSumAny += bVal;
             }
           }
-          breachWeeklyTrend.push({
-            week_start: wkKey,
-            runs_submitted: wkBRuns,
-            outcomes_resolved: (Number(wk.breach.outcome_standard) || 0) + (Number(wk.breach.outcome_anomalous) || 0) + (Number(wk.breach.outcome_deadlock) || 0)
-          });
+          if (histSumAny > 0) breachHasHistoricalData = true;
+          if (typeof wkBRuns === "number" && wkBRuns > 0) {
+            breachWeeklyTrend.push({
+              week_start: wkKey,
+              runs_submitted: wkBRuns,
+              outcomes_resolved: (Number(wk.breach.outcome_standard) || 0) + (Number(wk.breach.outcome_anomalous) || 0) + (Number(wk.breach.outcome_deadlock) || 0)
+            });
+          }
         }
       }
     }
@@ -582,6 +609,10 @@
       breachSignals: collectGroup(["content"]).filter(function (r) { return r.code === "entry_breach_tool"; }),
       breachGameplay: {
         totals: breachTotals,
+        live: breachLiveTotals,
+        historical: breachHistTotals,
+        hasLiveActivity: breachHasLiveActivity,
+        hasHistoricalData: breachHasHistoricalData,
         suppressedWeeks: breachSuppressedWeeks,
         weeklyTrend: breachWeeklyTrend
       },
@@ -1359,15 +1390,38 @@
       timeBuckets = { hours: cleanHours, days: cleanDays };
     }
 
-    // Privacy anti-differencing: live snapshot carries ONLY broad safe Breach counters
-    // (never detailed 35-metric distributions, which publish only in completed >=5-run weeks).
+    // Live Breach aggregate snapshot: supports both broad counters and live current-week totals (Stage 3N Part E)
     var breachLive = null;
     if (liveSnapshot.breach_live && typeof liveSnapshot.breach_live === "object" && !Array.isArray(liveSnapshot.breach_live)) {
-      var blSub = Number(liveSnapshot.breach_live.runs_submitted);
-      var blRes = Number(liveSnapshot.breach_live.runs_resolved);
-      if (isFinite(blSub) && Math.floor(blSub) === blSub && blSub >= 0 &&
+      var blStart = Number(liveSnapshot.breach_live.runs_started || 0);
+      var blSub = Number(liveSnapshot.breach_live.runs_submitted || 0);
+      var blRes = Number(liveSnapshot.breach_live.runs_resolved || 0);
+      if (isFinite(blStart) && Math.floor(blStart) === blStart && blStart >= 0 &&
+          isFinite(blSub) && Math.floor(blSub) === blSub && blSub >= 0 &&
           isFinite(blRes) && Math.floor(blRes) === blRes && blRes >= 0 && blRes <= blSub) {
-        breachLive = { runs_submitted: blSub, runs_resolved: blRes };
+        var cleanLiveTotals = {};
+        var hasCleanTotals = false;
+        if (liveSnapshot.breach_live.totals && typeof liveSnapshot.breach_live.totals === "object" && !Array.isArray(liveSnapshot.breach_live.totals)) {
+          var btKeys = Object.keys(liveSnapshot.breach_live.totals);
+          for (var btk = 0; btk < btKeys.length; btk++) {
+            var bCode = btKeys[btk];
+            var bNum = liveSnapshot.breach_live.totals[bCode];
+            if (BREACH_METRIC_SET[bCode] && typeof bNum === "number" && isFinite(bNum) && Math.floor(bNum) === bNum && bNum > 0) {
+              cleanLiveTotals[bCode] = bNum;
+              hasCleanTotals = true;
+            }
+          }
+        }
+        if (hasCleanTotals) {
+          base.weeks[wk].breach = cleanLiveTotals;
+        }
+        breachLive = {
+          runs_started: blStart,
+          runs_submitted: blSub,
+          runs_resolved: blRes,
+          exact_totals_enabled: Boolean(liveSnapshot.breach_live.exact_totals_enabled),
+          totals: hasCleanTotals ? cleanLiveTotals : null
+        };
       }
     }
 
@@ -1937,16 +1991,24 @@
     }
 
     // CH09 CATHEDRAL BREACH: 9 dedicated detail views (Overview + 8 automatically gated gameplay lenses)
-    // Detailed gameplay distributions are published ONLY from completed weekly aggregates (>= 5 submitted runs).
+    // Distinguishes live current-week activity, resolved runs, and completed weekly history.
     // Spoiler-free labels throughout; recorded runs are NEVER described as unique players.
     if (channelId === "breach") {
-      var bg = (summary && summary.breachGameplay) ? summary.breachGameplay : { totals: {}, suppressedWeeks: 0, weeklyTrend: [] };
+      var bg = (summary && summary.breachGameplay) ? summary.breachGameplay : { totals: {}, live: {}, historical: {}, hasLiveActivity: false, hasHistoricalData: false, suppressedWeeks: 0, weeklyTrend: [] };
       var bt = bg.totals || {};
+      var runsStarted = Number(bt.runs_started) || 0;
       var runs = Number(bt.runs_submitted) || 0;
+      var hasLiveActivity = Boolean(bg.hasLiveActivity);
+      var hasHistoricalData = Boolean(bg.hasHistoricalData);
       var hasDetailedRuns = runs >= 5;
+      var hasLiveOrHistorical = hasLiveActivity || hasDetailedRuns;
+      var denomRuns = Math.max(1, runs, runsStarted);
+      var scopeTag = (hasLiveActivity && hasHistoricalData)
+        ? "LIVE + HISTORY"
+        : (hasLiveActivity ? "LIVE CURRENT WK" : "PUBLISHED HISTORY");
 
-      // View 2: RUN OUTCOMES (completed standard, anomalous route, deadlock, explicit reset)
-      if (hasDetailedRuns) {
+      // View 2: RUN OUTCOMES (requires >= 1 resolved run in live or published data)
+      if (runs >= 1 && (hasLiveActivity || hasDetailedRuns)) {
         var oStd = Number(bt.outcome_standard) || 0;
         var oAlt = Number(bt.outcome_anomalous) || 0;
         var oDead = Number(bt.outcome_deadlock) || 0;
@@ -1965,12 +2027,14 @@
           chartType: "ranked_bars",
           title: "RUN OUTCOMES",
           primary: pct(oCompleted, runs) + "% CLEARED",
-          contextLine: runs + " SUBMITTED RUNS · NOT PLAYERS",
+          contextLine: runs + " RESOLVED · " + scopeTag,
           rows: oRows.slice(0, 3).map(function (r) {
             return { label: r.label, value: pct(r.count, runs) + "% (" + r.count + ")", frac: Math.max(0.10, r.count / oMax) };
           })
         });
+      }
 
+      if (hasLiveOrHistorical) {
         // View 3: DEPTH MILESTONES (CACHE -> VAULT -> SANCTUM -> GATEWAY)
         var d1 = Number(bt.depth_l1) || 0;
         var d2 = Number(bt.depth_l2) || 0;
@@ -1981,12 +2045,12 @@
           kind: "detail",
           chartType: "ranked_bars",
           title: "DEPTH MILESTONES",
-          primary: pct(dG, runs) + "% GATEWAY",
-          contextLine: "L1:" + pct(d1, runs) + "% · L2:" + pct(d2, runs) + "% · L3:" + pct(d3, runs) + "%",
+          primary: pct(dG, denomRuns) + "% GATEWAY",
+          contextLine: scopeTag + " · L1:" + d1 + " L2:" + d2 + " L3:" + d3,
           rows: [
-            { label: "L2 VAULT", value: pct(d2, runs) + "% (" + d2 + ")", frac: Math.max(0.08, d2 / runs) },
-            { label: "L3 SANCTUM", value: pct(d3, runs) + "% (" + d3 + ")", frac: Math.max(0.08, d3 / runs) },
-            { label: "GATEWAY", value: pct(dG, runs) + "% (" + dG + ")", frac: Math.max(0.08, dG / runs) }
+            { label: "L2 VAULT", value: pct(d2, denomRuns) + "% (" + d2 + ")", frac: Math.max(0.08, d2 / denomRuns) },
+            { label: "L3 SANCTUM", value: pct(d3, denomRuns) + "% (" + d3 + ")", frac: Math.max(0.08, d3 / denomRuns) },
+            { label: "GATEWAY", value: pct(dG, denomRuns) + "% (" + dG + ")", frac: Math.max(0.08, dG / denomRuns) }
           ]
         });
 
@@ -2000,8 +2064,8 @@
           kind: "detail",
           chartType: "ranked_bars",
           title: "SIGS ECONOMY",
-          primary: Math.round(sEarned / runs) + " AVG/RUN",
-          contextLine: "EARNED, SPENT & LOST SIGS",
+          primary: hasLiveActivity && !hasDetailedRuns ? (sEarned + " SIGS") : (Math.round(sEarned / denomRuns) + " AVG/RUN"),
+          contextLine: scopeTag + " · EARNED, SPENT & LOST",
           rows: [
             { label: "SIGS EARNED", value: String(sEarned), frac: Math.max(0.10, sEarned / sMax) },
             { label: "SIGS SPENT", value: String(sSpent) + " (" + pct(sSpent, sEarned) + "%)", frac: Math.max(0.08, sSpent / sMax) },
@@ -2020,11 +2084,11 @@
           chartType: "ranked_bars",
           title: "ARCHIVE RECOVERY",
           primary: (rShards + rCiphers + rCores) + " ITEMS",
-          contextLine: "AVG PER SUBMITTED RUN",
+          contextLine: scopeTag + " · RECOVERED",
           rows: [
-            { label: "DATA SHARDS", value: rShards + " (" + (rShards / runs).toFixed(1) + "/R)", frac: Math.max(0.10, rShards / rMax) },
-            { label: "CIPHER NODES", value: rCiphers + " (" + (rCiphers / runs).toFixed(1) + "/R)", frac: Math.max(0.10, rCiphers / rMax) },
-            { label: "CORE FRAGS", value: rCores + " (" + (rCores / runs).toFixed(1) + "/R)", frac: Math.max(0.10, rCores / rMax) }
+            { label: "DATA SHARDS", value: rShards + " (" + (rShards / denomRuns).toFixed(1) + "/R)", frac: Math.max(0.10, rShards / rMax) },
+            { label: "CIPHER NODES", value: rCiphers + " (" + (rCiphers / denomRuns).toFixed(1) + "/R)", frac: Math.max(0.10, rCiphers / rMax) },
+            { label: "CORE FRAGS", value: rCores + " (" + (rCores / denomRuns).toFixed(1) + "/R)", frac: Math.max(0.10, rCores / rMax) }
           ]
         });
 
@@ -2047,10 +2111,10 @@
           kind: "detail",
           chartType: "ranked_bars",
           title: "UPGRADE ENGINEERING",
-          primary: (uTot / runs).toFixed(1) + " BUYS/RUN",
-          contextLine: pct(uAllMax, runs) + "% MAXED ALL 4 CORE",
+          primary: hasLiveActivity && !hasDetailedRuns ? (uTot + " BUYS") : ((uTot / denomRuns).toFixed(1) + " BUYS/RUN"),
+          contextLine: scopeTag + " · " + pct(uAllMax, denomRuns) + "% ALL 4 MAX",
           rows: uRows.slice(0, 3).map(function (r) {
-            return { label: r.label, value: r.buys + " (" + pct(r.maxCnt, runs) + "% LV4)", frac: Math.max(0.10, r.buys / uMaxB) };
+            return { label: r.label, value: r.buys + " (" + pct(r.maxCnt, denomRuns) + "% LV4)", frac: Math.max(0.10, r.buys / uMaxB) };
           })
         });
 
@@ -2064,12 +2128,12 @@
           kind: "detail",
           chartType: "ranked_bars",
           title: "HAZARDS & SURVIVAL",
-          primary: (hHaz / runs).toFixed(1) + " FAULTS/R",
-          contextLine: "AVG " + Math.round(sLost / runs) + " SIGS LOST / RUN",
+          primary: hasLiveActivity && !hasDetailedRuns ? (hHaz + " FAULTS") : ((hHaz / denomRuns).toFixed(1) + " FAULTS/R"),
+          contextLine: scopeTag + " · " + sLost + " SIGS LOST",
           rows: [
-            { label: "CORRUPT FAULTS", value: hHaz + " (" + (hHaz / runs).toFixed(1) + "/R)", frac: Math.max(0.10, hHaz / hMax) },
-            { label: "POWER OUTAGES", value: hDep + " (" + (hDep / runs).toFixed(1) + "/R)", frac: Math.max(0.10, hDep / hMax) },
-            { label: "POWER RELAYS", value: hRel + " (" + (hRel / runs).toFixed(1) + "/R)", frac: Math.max(0.10, hRel / hMax) }
+            { label: "CORRUPT FAULTS", value: hHaz + " (" + (hHaz / denomRuns).toFixed(1) + "/R)", frac: Math.max(0.10, hHaz / hMax) },
+            { label: "POWER OUTAGES", value: hDep + " (" + (hDep / denomRuns).toFixed(1) + "/R)", frac: Math.max(0.10, hDep / hMax) },
+            { label: "POWER RELAYS", value: hRel + " (" + (hRel / denomRuns).toFixed(1) + "/R)", frac: Math.max(0.10, hRel / hMax) }
           ]
         });
 
@@ -2079,32 +2143,33 @@
         var tDug = Number(bt.tiles_dug) || 0;
         var tExp = Number(bt.expeditions) || 0;
         var tMin = Number(bt.play_minutes) || 0;
-        var tMax = Math.max(1, Math.round(tDug / runs), Math.round(tScan / runs), Math.round(tExp / runs));
+        var tMax = Math.max(1, Math.round(tDug / denomRuns), Math.round(tScan / denomRuns), Math.round(tExp / denomRuns));
         views.push({
           id: "breach_performance",
           kind: "detail",
           chartType: "ranked_bars",
           title: "TOOL & PERFORMANCE",
-          primary: Math.round(tMin / runs) + " MIN AVG",
-          contextLine: Math.round(tDug / runs) + " TILES · " + (tExp / runs).toFixed(1) + " TRIPS/R",
+          primary: hasLiveActivity && !hasDetailedRuns ? (tDug + " TILES") : (Math.round(tMin / denomRuns) + " MIN AVG"),
+          contextLine: scopeTag + " · " + tDug + " TILES · " + tExp + " TRIPS",
           rows: [
-            { label: "TILES DUG/RUN", value: String(Math.round(tDug / runs)), frac: Math.max(0.10, Math.round(tDug / runs) / tMax) },
-            { label: "SCAN PULSES/R", value: (tScan / runs).toFixed(1), frac: Math.max(0.10, (tScan / runs) / tMax) },
-            { label: "RECALLS / RUN", value: (tRec / runs).toFixed(1), frac: Math.max(0.10, (tRec / runs) / tMax) }
+            { label: "TILES DUG/RUN", value: String(Math.round(tDug / denomRuns)), frac: Math.max(0.10, Math.round(tDug / denomRuns) / tMax) },
+            { label: "SCAN PULSES/R", value: (tScan / denomRuns).toFixed(1), frac: Math.max(0.10, (tScan / denomRuns) / tMax) },
+            { label: "RECALLS / RUN", value: (tRec / denomRuns).toFixed(1), frac: Math.max(0.10, (tRec / denomRuns) / tMax) }
           ]
         });
       }
 
-      // View 9: BREACH HISTORY (Weekly submitted runs bar chart, >= 2 weeks with data)
+      // View 9: BREACH HISTORY (Completed weekly submitted runs bar chart, >= 2 published weeks)
       if (bg.weeklyTrend && bg.weeklyTrend.length >= 2) {
         var bHistSlice = bg.weeklyTrend.slice(-12);
+        var histRuns = (bg.historical && Number(bg.historical.runs_submitted)) || runs;
         views.push({
           id: "breach_history",
           kind: "detail",
           chartType: "bars_vertical",
           title: "BREACH HISTORY",
-          primary: runs + " RUNS",
-          contextLine: "WEEKLY SUBMITTED RUNS (" + bHistSlice.length + " WKS)",
+          primary: histRuns + " RUNS",
+          contextLine: "PUBLISHED WEEKLY RUNS (" + bHistSlice.length + " WKS)",
           points: bHistSlice.map(function (bw, idx) {
             return { key: bw.week_start, shortLabel: bw.week_start.slice(5), value: bw.runs_submitted, isLatest: idx === bHistSlice.length - 1 };
           }),
@@ -2113,7 +2178,7 @@
       }
 
       // Fallback pre-gameplay comparison when only launch clicks exist
-      if (!hasDetailedRuns) {
+      if (!hasLiveOrHistorical) {
         var bLaunches = exact("entry_breach_tool");
         var cLaunches = exact("entry_registrar_console");
         if ((bLaunches + cLaunches) >= 6) {

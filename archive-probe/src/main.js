@@ -383,7 +383,7 @@ class BreachToolApp {
   // SAVE / RESTORE / RESET
   // =========================================================================
   _restoreOrInit() {
-    this.breachStats = createBreachStatsController();
+    this.breachStats = createBreachStatsController({ onPersistState: () => this._save() });
     if (this.el.optBreachStats) {
       this.el.optBreachStats.checked = this.breachStats.isConsented();
       this.el.optBreachStats.addEventListener("change", () => {
@@ -405,7 +405,7 @@ class BreachToolApp {
       this._setLog("[RESUME] LOCAL ARCHIVE SESSION RESTORED FROM MEMORY.");
     } else {
       this.wasm.init_world(DEFAULT_SEED);
-      this.breachStats.onNewRunStarted();
+      this.breachStats.onNewRunStarted(() => this._save());
       this.milestones = { ...DEFAULT_MILESTONES };
       this.hasExistingSave = false;
       if (loaded.reason === "corrupt") {
@@ -415,6 +415,16 @@ class BreachToolApp {
         this._setLog("[LOCAL NODE] RECOVER VULNERABILITY SIGNATURES. RETURN TO LOCAL NODE TO ANALYZE SIGS & COMPILE MODULES.");
       }
     }
+  }
+
+  _syncBreachLiveState() {
+    if (!this.breachStats || !this.wasmReady || !this.memory) return;
+    const stateView = new Int32Array(this.memory.buffer, MEM_STATE_OFFSET, STATE_COUNT);
+    this.breachStats.syncState(
+      stateView,
+      { playTimeSec: this.playTimeSec, unregisteredAccess: this.unregisteredAccess },
+      () => this._save()
+    );
   }
 
   _save() {
@@ -427,6 +437,9 @@ class BreachToolApp {
       statsCounters: this.breachStats ? this.breachStats.getSerializableCounters() : null,
       milestones: this.milestones,
     });
+    if (this.screen === "game") {
+      this._syncBreachLiveState();
+    }
   }
 
   _submitBreachOutcome(outcomeKind) {
@@ -450,7 +463,7 @@ class BreachToolApp {
     this._dismissRegistrarBanner();
     clearSave();
     this.wasm.init_world(DEFAULT_SEED);
-    if (this.breachStats) this.breachStats.onNewRunStarted();
+    if (this.breachStats) this.breachStats.onNewRunStarted(() => this._save());
     this.playTimeSec = 0;
     this.completedAt = null;
     this.unregisteredAccess = false;
