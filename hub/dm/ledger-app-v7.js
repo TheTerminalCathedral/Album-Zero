@@ -67,7 +67,11 @@
   var isExiting = false;
   var isTextFallbackOpen = false;
   var isGlimpseActive = false;
+  var isGlimpseConverged = false;
   var glimpseTimer = null;
+  var glimpseSafetyTimer = null;
+  var GLIMPSE_HOLD_AFTER_CONVERGE_MS = 1000; // Stable 1.0s presentation hold strictly AFTER full convergence
+  var GLIMPSE_SAFETY_TIMEOUT_MS = 4800; // Bounded safety net if a slow device hasn't slept yet
   var entranceGlimpseSeed = null;
   var resizeTimer = null;
   var lastBakeKey = "";
@@ -457,6 +461,10 @@
       window.clearTimeout(glimpseTimer);
       glimpseTimer = null;
     }
+    if (glimpseSafetyTimer !== null) {
+      window.clearTimeout(glimpseSafetyTimer);
+      glimpseSafetyTimer = null;
+    }
   }
 
   /**
@@ -467,11 +475,22 @@
   function finishGlimpseToLedger() {
     if (!isGlimpseActive) return false;
     isGlimpseActive = false;
+    isGlimpseConverged = false;
     clearGlimpseTimer();
     if (!isTextFallbackOpen && renderer && !isExiting) {
       bakeAndRender(currentView, true, 0.5, 0.5);
     }
     return true;
+  }
+
+  function onGlimpseConverged() {
+    if (!isGlimpseActive || isGlimpseConverged) return;
+    isGlimpseConverged = true;
+    clearGlimpseTimer();
+    // CHAOS -> MONUMENTAL PRECISION (1.0s stable hold after actual convergence) -> HUMAN INTERPRETATION
+    glimpseTimer = window.setTimeout(function () {
+      finishGlimpseToLedger();
+    }, GLIMPSE_HOLD_AFTER_CONVERGE_MS);
   }
 
   function startTrueCathedralGlimpse() {
@@ -491,6 +510,7 @@
     currentLayout = glimpseBaked.layout;
     lastBakeKey = dims.mode + ":" + dims.cssW + "x" + dims.cssH;
     isGlimpseActive = true;
+    isGlimpseConverged = false;
     renderSemanticControls(currentLayout);
 
     renderer.setBakedTarget(glimpseBaked, true, 0.5, 0.5, {
@@ -500,10 +520,10 @@
     announce("Native structure unresolved. Engaging local interpretive reconstruction.");
 
     clearGlimpseTimer();
-    // Brief, punchy precursor hold (~1.25s) before collapsing into the human-readable Ledger
-    glimpseTimer = window.setTimeout(function () {
+    // Bounded safety fallback only; normal progression waits for actual RECONSTRUCTION_COMPLETE -> 1.0s hold!
+    glimpseSafetyTimer = window.setTimeout(function () {
       finishGlimpseToLedger();
-    }, 1250);
+    }, GLIMPSE_SAFETY_TIMEOUT_MS);
     return true;
   }
 
@@ -520,6 +540,11 @@
       artisticParams: beyondParams,
       physicalParams: physParams,
       reducedMotion: reducedMotion,
+      onLifecycleChange: function (_label, state, reason) {
+        if (isGlimpseActive && !isGlimpseConverged && state === "SLEEPING" && reason === "RECONSTRUCTION_COMPLETE") {
+          onGlimpseConverged();
+        }
+      },
       onFrame: function (f) {
         if (qualityCtrl && f && Number.isFinite(f.rafMs)) qualityCtrl.recordFrameMs(f.rafMs);
         updateDiagOverlay();
@@ -1053,6 +1078,7 @@
     pollLiveSnapshotOnce: pollLiveSnapshotOnce,
     isTextFallbackOpen: function () { return isTextFallbackOpen; },
     isGlimpseActive: function () { return isGlimpseActive; },
+    isGlimpseConverged: function () { return isGlimpseConverged; },
     getGlimpseSeed: function () { return entranceGlimpseSeed; },
     skipGlimpse: finishGlimpseToLedger,
     navigateToChannel: function (viewIdx) {

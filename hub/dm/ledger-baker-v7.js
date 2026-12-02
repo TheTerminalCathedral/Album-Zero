@@ -828,9 +828,9 @@
     var ctx = canvas.getContext("2d", { willReadFrequently: true });
     ctx.clearRect(0, 0, w, h);
 
-    var fine = Math.max(1, Math.round(1.4 * sc));
-    var med = Math.max(2, Math.round(2.4 * sc));
-    var heavy = Math.max(3, Math.round(3.6 * sc));
+    var fine = Math.max(2, Math.round(2.0 * sc));
+    var med = Math.max(3, Math.round(3.0 * sc));
+    var heavy = Math.max(4, Math.round(4.4 * sc));
     var cx = w * 0.5, cy = h * 0.5;
     var rHalo = w * g.radii.halo;
     var rOuter = w * g.radii.outer;
@@ -840,76 +840,81 @@
     var N = g.order;
     var ph = g.phase;
 
-    // 1. Light-Spire Axis Architecture
-    pxRect(ctx, cx - fine, h * 0.010, fine * 2, h * 0.980, "rgba(131, 184, 215, 0.36)");
-    pxRect(ctx, cx - fine * 0.5, h * 0.010, fine, h * 0.980, P.concordBright);
+    // Helper: double-pass luminous architectural line (wider bevel rib + crisp bright ridge)
+    function drawLuminousRib(x0, y0, x1, y1, ribThick, hiThick, ribCol, hiCol) {
+      drawPixelLine(ctx, x0, y0, x1, y1, ribThick, ribCol, false);
+      drawPixelLine(ctx, x0, y0, x1, y1, hiThick, hiCol, false);
+    }
+
+    // 1. Monumental Concord Light-Spire Axis Architecture (crisp bright beams, zero muddy fills)
+    drawLuminousRib(ctx, cx, h * 0.012, cx, cy - rCore - 4 * sc, med, fine, P.concord, "#FFFFFF");
+    drawLuminousRib(ctx, cx, cy + rCore + 4 * sc, cx, h * 0.988, med, fine, P.concord, "#FFFFFF");
     if (g.axisStyle === "orthogonal_cross" || g.axisStyle === "compass_octant") {
-      pxRect(ctx, w * 0.010, cy - fine, w * 0.980, fine * 2, "rgba(131, 184, 215, 0.28)");
+      drawLuminousRib(ctx, w * 0.012, cy, cx - rCore - 4 * sc, cy, med, fine, P.concord, P.concordBright);
+      drawLuminousRib(ctx, cx + rCore + 4 * sc, cy, w * 0.988, cy, med, fine, P.concord, P.concordBright);
     }
     if (g.axisStyle === "compass_octant") {
       for (var d4 = 0; d4 < 4; d4++) {
         var da = Math.PI * 0.25 + d4 * (Math.PI * 0.5);
         drawPixelLine(ctx, cx + Math.cos(da) * (rCore + 6 * sc), cy + Math.sin(da) * (rCore + 6 * sc),
-          cx + Math.cos(da) * rHalo, cy + Math.sin(da) * rHalo, fine, P.goldDim, true);
+          cx + Math.cos(da) * rHalo, cy + Math.sin(da) * rHalo, fine, P.gold, true);
       }
     }
 
-    // 2. Layered Concentric Sovereign Rings & Precision Vernier Graduations
-    drawPixelArc(ctx, cx, cy, rHalo, 0, Math.PI * 2, med, theme.secondary, 0);
-    drawPixelArc(ctx, cx, cy, rHalo - 5 * sc, 0, Math.PI * 2, fine, theme.primary, 6);
-    drawPixelArc(ctx, cx, cy, rOuter, 0, Math.PI * 2, med, theme.primary, 0);
-    drawPixelArc(ctx, cx, cy, rMid, 0, Math.PI * 2, med, theme.rib, 0);
+    // 2. Layered Concentric Sovereign Rings (double-contoured high-contrast luminous crowns)
+    drawPixelArc(ctx, cx, cy, rHalo, 0, Math.PI * 2, heavy, theme.secondary, 0);
+    drawPixelArc(ctx, cx, cy, rHalo - 5 * sc, 0, Math.PI * 2, fine, "#FFFFFF", 6);
+    drawPixelArc(ctx, cx, cy, rOuter, 0, Math.PI * 2, heavy, theme.primary, 0);
+    drawPixelArc(ctx, cx, cy, rOuter - 5 * sc, 0, Math.PI * 2, fine, theme.rib, 0);
+    drawPixelArc(ctx, cx, cy, rMid, 0, Math.PI * 2, med, theme.secondary, 0);
     drawPixelArc(ctx, cx, cy, rInner, 0, Math.PI * 2, med, theme.accent, 0);
     if (g.ringCount === 4) {
       var rMidInner = (rMid + rInner) * 0.5;
-      drawPixelArc(ctx, cx, cy, rMidInner, 0, Math.PI * 2, fine, theme.trace, 8);
+      drawPixelArc(ctx, cx, cy, rMidInner, 0, Math.PI * 2, fine, theme.primary, 8);
     }
 
-    var ticks = g.vernierTicks;
+    var ticks = Math.min(96, g.vernierTicks);
     var majorMod = Math.max(4, Math.round(ticks / N));
     for (var t = 0; t < ticks; t++) {
       var ta = ph + (t / ticks) * Math.PI * 2;
       var isMajor = (t % majorMod === 0);
       var isHalf = (t % Math.max(2, Math.floor(majorMod / 2)) === 0);
-      var tLen = (isMajor ? 18 : (isHalf ? 10 : 5)) * sc;
+      var tLen = (isMajor ? 20 : (isHalf ? 11 : 6)) * sc;
       drawPixelLine(
         ctx,
         cx + Math.cos(ta) * (rHalo - 2 * sc), cy + Math.sin(ta) * (rHalo - 2 * sc),
         cx + Math.cos(ta) * (rHalo - 2 * sc - tLen), cy + Math.sin(ta) * (rHalo - 2 * sc - tLen),
         isMajor ? med : fine,
-        isMajor ? theme.primary : (isHalf ? theme.secondary : theme.trace),
+        isMajor ? "#FFFFFF" : (isHalf ? theme.secondary : theme.trace),
         false
       );
     }
 
-    // 3. Sacred Star Polygon {N / starStep} Rose-Window Chord Lattice
+    // 3. High-Contrast Sacred Star Polygon {N / starStep} Rose-Window Chord Lattice
     for (var sv = 0; sv < N; sv++) {
       var sa0 = ph + (sv / N) * Math.PI * 2;
       var sa1 = ph + (((sv + g.starStep) % N) / N) * Math.PI * 2;
-      drawPixelLine(
-        ctx,
-        cx + Math.cos(sa0) * rOuter, cy + Math.sin(sa0) * rOuter,
-        cx + Math.cos(sa1) * rOuter, cy + Math.sin(sa1) * rOuter,
-        fine, (sv % 2 === 0) ? theme.rib : P.concord, false
-      );
+      var sx0 = cx + Math.cos(sa0) * rOuter, sy0 = cy + Math.sin(sa0) * rOuter;
+      var sx1 = cx + Math.cos(sa1) * rOuter, sy1 = cy + Math.sin(sa1) * rOuter;
+      drawPixelLine(ctx, sx0, sy0, sx1, sy1, fine, (sv % 2 === 0) ? theme.secondary : theme.primary, false);
       if (g.dualStar) {
         var sb1 = ph + (((sv + Math.max(2, g.starStep - 1)) % N) / N) * Math.PI * 2;
         drawPixelLine(
           ctx,
           cx + Math.cos(sa0) * rMid, cy + Math.sin(sa0) * rMid,
           cx + Math.cos(sb1) * rMid, cy + Math.sin(sb1) * rMid,
-          fine, (sv % 2 === 0) ? theme.secondary : theme.trace, true
+          fine, (sv % 2 === 0) ? theme.rib : P.concord, true
         );
       }
     }
 
-    // 4. Interlocking Nested Polygons (sacred machine framing)
+    // 4. Interlocking Nested Polygons (razor-sharp sacred machine framing)
     var polySides = N >= 16 ? Math.floor(N / 2) : N;
     var polyLayers = g.polyMode === "nested_triple" ? 3 : (g.polyMode === "single" ? 1 : 2);
     for (var pl = 0; pl < polyLayers; pl++) {
       var pOff = ph + (pl % 2 === 1 ? (Math.PI / polySides) : 0);
-      var rPoly = pl === 0 ? rMid : (pl === 1 ? (rMid - 10 * sc) : rInner);
-      var pCol = pl === 0 ? theme.secondary : (pl === 1 ? theme.primary : theme.accent);
+      var rPoly = pl === 0 ? rMid : (pl === 1 ? (rMid - 12 * sc) : rInner);
+      var pCol = pl === 0 ? theme.secondary : (pl === 1 ? "#FFFFFF" : theme.accent);
       for (var pv = 0; pv < polySides; pv++) {
         var pa0 = pOff + (pv / polySides) * Math.PI * 2;
         var pa1 = pOff + ((pv + 1) / polySides) * Math.PI * 2;
@@ -917,78 +922,73 @@
           ctx,
           cx + Math.cos(pa0) * rPoly, cy + Math.sin(pa0) * rPoly,
           cx + Math.cos(pa1) * rPoly, cy + Math.sin(pa1) * rPoly,
-          fine, pCol, false
+          pl === 0 ? med : fine, pCol, false
         );
       }
     }
 
-    // 5. Radial Nave Ribs + Procedural Gothic Arch / Rose Petal / Buttress / Machine Circuitry Bays
+    // 5. Monumental Radial Nave Ribs + Double-Pass Gothic Arches / Rose Petals / Buttresses / Machine Circuitry
     var bayStep = (Math.PI * 2) / N;
     for (var b = 0; b < N; b++) {
       var ba = ph + b * bayStep;
       var isAlt = (b % 2 === 0);
-      // Primary nave rib
-      drawPixelLine(
+      // Primary structural nave rib with bright ridge
+      drawLuminousRib(
         ctx,
         cx + Math.cos(ba) * (rCore + 4 * sc), cy + Math.sin(ba) * (rCore + 4 * sc),
         cx + Math.cos(ba) * (isAlt ? rHalo : rOuter), cy + Math.sin(ba) * (isAlt ? rHalo : rOuter),
-        isAlt ? med : fine, isAlt ? theme.trace : P.goldDim, !isAlt
+        isAlt ? med : fine, fine,
+        isAlt ? theme.trace : P.gold,
+        isAlt ? theme.primary : theme.secondary
       );
 
       if (g.archStyle === "pointed_gothic") {
-        // Tall pointed gothic lancet arch per bay
         var aL = ba - bayStep * 0.42, aR = ba + bayStep * 0.42;
         var tipX = cx + Math.cos(ba) * rOuter, tipY = cy + Math.sin(ba) * rOuter;
-        drawPixelLine(ctx, cx + Math.cos(aL) * rInner, cy + Math.sin(aL) * rInner, tipX, tipY, fine, theme.secondary, false);
-        drawPixelLine(ctx, cx + Math.cos(aR) * rInner, cy + Math.sin(aR) * rInner, tipX, tipY, fine, theme.secondary, false);
+        drawLuminousRib(ctx, cx + Math.cos(aL) * rInner, cy + Math.sin(aL) * rInner, tipX, tipY, med, fine, theme.rib, "#FFFFFF");
+        drawLuminousRib(ctx, cx + Math.cos(aR) * rInner, cy + Math.sin(aR) * rInner, tipX, tipY, med, fine, theme.rib, "#FFFFFF");
       } else if (g.archStyle === "rose_petals") {
-        // Symmetrical rose-window petal arcs spanning each bay
         var petalCx = cx + Math.cos(ba) * ((rInner + rMid) * 0.52);
         var petalCy = cy + Math.sin(ba) * ((rInner + rMid) * 0.52);
-        var petalR = Math.max(12 * sc, rMid * Math.sin(bayStep * 0.46));
-        drawPixelArc(ctx, petalCx, petalCy, petalR, ba - Math.PI * 0.65, ba + Math.PI * 0.65, fine, isAlt ? theme.primary : theme.secondary, 0);
+        var petalR = Math.max(14 * sc, rMid * Math.sin(bayStep * 0.46));
+        drawPixelArc(ctx, petalCx, petalCy, petalR, ba - Math.PI * 0.65, ba + Math.PI * 0.65, med, isAlt ? theme.primary : theme.secondary, 0);
+        drawPixelArc(ctx, petalCx, petalCy, Math.max(6 * sc, petalR - 5 * sc), ba - Math.PI * 0.55, ba + Math.PI * 0.55, fine, "#FFFFFF", 0);
       } else if (g.archStyle === "buttress_truss") {
-        // Flying buttress diagonal struts + masonry piers
         var bNext = ba + bayStep;
-        drawPixelLine(ctx, cx + Math.cos(ba) * rInner, cy + Math.sin(ba) * rInner,
-          cx + Math.cos(bNext) * rMid, cy + Math.sin(bNext) * rMid, fine, theme.secondary, false);
+        drawLuminousRib(ctx, cx + Math.cos(ba) * rInner, cy + Math.sin(ba) * rInner,
+          cx + Math.cos(bNext) * rMid, cy + Math.sin(bNext) * rMid, med, fine, theme.rib, theme.secondary);
         drawPixelLine(ctx, cx + Math.cos(bNext) * rInner, cy + Math.sin(bNext) * rInner,
-          cx + Math.cos(ba) * rMid, cy + Math.sin(ba) * rMid, fine, theme.trace, false);
+          cx + Math.cos(ba) * rMid, cy + Math.sin(ba) * rMid, fine, theme.primary, false);
       } else {
-        // cathedral_circuit: stepped radial machine traces + golden junction vias
+        // cathedral_circuit: crisp stepped radial machine traces + luminous golden/white junction vias
         var rStep1 = rInner + (rMid - rInner) * 0.48;
         var aShift = ba + bayStep * 0.28;
-        drawPixelLine(ctx, cx + Math.cos(ba) * rInner, cy + Math.sin(ba) * rInner,
-          cx + Math.cos(ba) * rStep1, cy + Math.sin(ba) * rStep1, fine, theme.primary, false);
-        drawPixelArc(ctx, cx, cy, rStep1, ba, aShift, fine, theme.secondary, 0);
-        drawPixelLine(ctx, cx + Math.cos(aShift) * rStep1, cy + Math.sin(aShift) * rStep1,
-          cx + Math.cos(aShift) * rOuter, cy + Math.sin(aShift) * rOuter, fine, theme.primary, false);
+        drawLuminousRib(ctx, cx + Math.cos(ba) * rInner, cy + Math.sin(ba) * rInner,
+          cx + Math.cos(ba) * rStep1, cy + Math.sin(ba) * rStep1, med, fine, P.concord, "#FFFFFF");
+        drawPixelArc(ctx, cx, cy, rStep1, ba, aShift, med, theme.secondary, 0);
+        drawLuminousRib(ctx, cx + Math.cos(aShift) * rStep1, cy + Math.sin(aShift) * rStep1,
+          cx + Math.cos(aShift) * rOuter, cy + Math.sin(aShift) * rOuter, med, fine, P.concord, theme.primary);
         var jx = cx + Math.cos(aShift) * rStep1, jy = cy + Math.sin(aShift) * rStep1;
-        pxRect(ctx, jx - med, jy - med, med * 2, med * 2, theme.accent);
+        pxRect(ctx, jx - med * 1.4, jy - med * 1.4, med * 2.8, med * 2.8, theme.accent);
+        pxRect(ctx, jx - fine * 0.5, jy - fine * 0.5, fine, fine, "#FFFFFF");
       }
 
-      // Outer crown nodes & twin-spire finials
-      var ndR = g.crownNodeStyle === "twin_spire" ? (rOuter + 5 * sc) : (rOuter + 2 * sc);
+      // Monumental outer crown finials & luminous socketed jewel nodes
+      var ndR = g.crownNodeStyle === "twin_spire" ? (rOuter + 6 * sc) : (rOuter + 2 * sc);
       var ndX = cx + Math.cos(ba) * ndR, ndY = cy + Math.sin(ba) * ndR;
       var ndCol = isAlt ? theme.primary : theme.accent;
-      pxRect(ctx, ndX - med * 1.3, ndY - med * 1.3, med * 2.6, med * 2.6, ndCol);
-      pxRect(ctx, ndX - fine * 0.5, ndY - fine * 0.5, fine, fine, P.black);
+      pxRect(ctx, ndX - med * 1.7, ndY - med * 1.7, med * 3.4, med * 3.4, ndCol);
+      pxRect(ctx, ndX - fine * 0.7, ndY - fine * 0.7, fine * 1.4, fine * 1.4, "#FFFFFF");
       if (g.crownNodeStyle === "twin_spire" && isAlt) {
-        drawPixelLine(ctx, ndX, ndY, cx + Math.cos(ba) * rHalo, cy + Math.sin(ba) * rHalo, med, theme.secondary, false);
+        drawLuminousRib(ctx, ndX, ndY, cx + Math.cos(ba) * rHalo, cy + Math.sin(ba) * rHalo, med, fine, theme.secondary, "#FFFFFF");
       }
     }
 
-    // 6. Central Unresolved Sanctuary Core (matte obsidian heart + procedural core filigree)
-    ctx.save();
-    ctx.beginPath();
-    ctx.arc(cx, cy, rCore, 0, Math.PI * 2);
-    ctx.fillStyle = "rgba(6, 10, 15, 0.96)";
-    ctx.fill();
-    ctx.restore();
-
-    drawPixelArc(ctx, cx, cy, rCore, 0, Math.PI * 2, heavy, theme.primary, 0);
-    drawPixelArc(ctx, cx, cy, rCore - 7 * sc, 0, Math.PI * 2, med, theme.secondary, 0);
-    drawPixelArc(ctx, cx, cy, rCore - 14 * sc, 0, Math.PI * 2, fine, theme.accent, 6);
+    // 6. Open-Lattice Sanctuary Core (ZERO wasted opaque dark fill -> 100% of particles stay razor-sharp!)
+    drawPixelArc(ctx, cx, cy, rCore, 0, Math.PI * 2, heavy, "#FFFFFF", 0);
+    drawPixelArc(ctx, cx, cy, rCore - 4 * sc, 0, Math.PI * 2, med, theme.primary, 0);
+    drawPixelArc(ctx, cx, cy, rCore - 10 * sc, 0, Math.PI * 2, med, theme.secondary, 0);
+    drawPixelArc(ctx, cx, cy, rCore - 16 * sc, 0, Math.PI * 2, fine, theme.accent, 6);
 
     if (g.coreMotif === "rose_filaments" || g.coreMotif === "harmonic_lattice") {
       var coreSpokes = Math.min(24, N);
@@ -996,26 +996,25 @@
         var ia = ph + (ir / coreSpokes) * Math.PI * 2;
         drawPixelLine(
           ctx,
-          cx + Math.cos(ia) * (rCore - 16 * sc), cy + Math.sin(ia) * (rCore - 16 * sc),
-          cx + Math.cos(ia) * (rCore - 34 * sc), cy + Math.sin(ia) * (rCore - 34 * sc),
-          fine, ir % 2 === 0 ? theme.primary : theme.rib, false
+          cx + Math.cos(ia) * (rCore - 18 * sc), cy + Math.sin(ia) * (rCore - 18 * sc),
+          cx + Math.cos(ia) * (rCore - 38 * sc), cy + Math.sin(ia) * (rCore - 38 * sc),
+          fine, ir % 2 === 0 ? "#FFFFFF" : theme.secondary, false
         );
       }
     } else if (g.coreMotif === "poly_aperture") {
       var apSides = Math.min(12, Math.max(6, Math.floor(N / 2)));
-      var apR = rCore - 18 * sc;
+      var apR = rCore - 20 * sc;
       for (var ap = 0; ap < apSides; ap++) {
         var aa0 = ph + (ap / apSides) * Math.PI * 2;
         var aa1 = ph + ((ap + 1) / apSides) * Math.PI * 2;
         drawPixelLine(ctx, cx + Math.cos(aa0) * apR, cy + Math.sin(aa0) * apR,
-          cx + Math.cos(aa1) * apR, cy + Math.sin(aa1) * apR, fine, theme.secondary, false);
+          cx + Math.cos(aa1) * apR, cy + Math.sin(aa1) * apR, med, theme.secondary, false);
       }
     } else {
-      // concentric_iris: 4 stepped mechanical iris arcs
       for (var qi = 0; qi < 4; qi++) {
         var qa0 = ph + qi * (Math.PI * 0.5) + 0.16;
         var qa1 = ph + (qi + 1) * (Math.PI * 0.5) - 0.16;
-        drawPixelArc(ctx, cx, cy, rCore - 22 * sc, qa0, qa1, med, theme.secondary, 0);
+        drawPixelArc(ctx, cx, cy, rCore - 24 * sc, qa0, qa1, med, "#FFFFFF", 0);
       }
     }
 
@@ -1023,16 +1022,16 @@
     ctx.textAlign = "center";
     ctx.textBaseline = "middle";
     ctx.fillStyle = P.goldBright;
-    ctx.font = "700 " + Math.max(11, Math.round(13 * cs)) + "px Consolas, monospace";
-    ctx.fillText("NATIVE STRUCTURE", cx, cy - 28 * cs);
+    ctx.font = "700 " + Math.max(12, Math.round(14 * cs)) + "px Consolas, monospace";
+    ctx.fillText("NATIVE STRUCTURE", cx, cy - 30 * cs);
 
     ctx.fillStyle = "#FFFFFF";
-    ctx.font = "700 " + Math.max(15, Math.round(20 * cs)) + "px Consolas, monospace";
+    ctx.font = "700 " + Math.max(17, Math.round(22 * cs)) + "px Consolas, monospace";
     ctx.fillText("UNRESOLVED", cx, cy);
 
     ctx.fillStyle = P.concordBright;
-    ctx.font = "700 " + Math.max(9.5, Math.round(11 * cs)) + "px Consolas, monospace";
-    ctx.fillText(g.coreSubtitle, cx, cy + 28 * cs);
+    ctx.font = "700 " + Math.max(10.5, Math.round(12 * cs)) + "px Consolas, monospace";
+    ctx.fillText(g.coreSubtitle, cx, cy + 30 * cs);
 
     var tDrawEnd = typeof performance !== "undefined" ? performance.now() : Date.now();
     var imgData = ctx.getImageData(0, 0, w, h);
