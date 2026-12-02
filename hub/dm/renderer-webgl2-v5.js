@@ -64,6 +64,7 @@
   uniform float u_touchImpulse;
   uniform float u_detailMode;
   uniform float u_detailRadius;
+  uniform float u_instability;
 
   vec2 curlField(vec2 p, float t) {
     vec2 q = (p - 0.5) * u_flowScale;
@@ -164,6 +165,25 @@
           return;
         }
       }
+      // Physical Cathedral manifestation instability: small localized fragments briefly slip out
+      // of alignment and reconverge organically (pure particle physics, zero screen-space glitch!)
+      if (u_instability > 0.05) {
+        vec2 patchCell = floor(pos * 18.0);
+        float patchWave = hashNoise(patchCell + vec2(floor(u_time * 5.2), 3.7));
+        float pxPhase = hashNoise(floor(pos * 140.0) + vec2(floor(u_time * 8.5), 7.1));
+        if (patchWave < (0.24 * u_instability) && pxPhase < (0.58 * u_instability)) {
+          stateFlag = 0.0;
+          pulse = -1.0;
+          vec2 dcI = pos - vec2(0.5);
+          vec2 tangI = vec2(-dcI.y, dcI.x) / (length(dcI) + 0.04);
+          vec2 jVec = vec2(hashNoise(pos * 97.3 + u_time) - 0.5, hashNoise(pos * 131.7 - u_time) - 0.5);
+          vel = jVec * (0.24 * u_instability) + tangI * (0.14 * u_swirlDir * u_instability);
+          v_pos = pos;
+          v_vel = vel;
+          v_state = vec2(pulse, stateFlag);
+          return;
+        }
+      }
       v_pos = a_target;
       v_vel = vec2(0.0);
       v_state = vec2(0.0, 1.0);
@@ -190,7 +210,12 @@
 
     float k = ((18.0 + (1.0 - u_energy) * 28.0) * u_targetAttraction) / effMass;
     float c = ((0.68 + 0.44 * (1.0 - u_energy)) * u_damping) * 2.0 * sqrt(k);
-    vec2 acc = flow * curlAmp + vortexForce + sensorAcc + toTarget * k - vel * c;
+    vec2 instabAcc = vec2(0.0);
+    if (u_instability > 0.05) {
+      float phI = float(gl_VertexID) * 0.618 + u_time * 9.5;
+      instabAcc = vec2(cos(phI), sin(phI * 1.13)) * (0.38 * u_instability * (0.25 + 0.75 * u_energy));
+    }
+    vec2 acc = flow * curlAmp + vortexForce + sensorAcc + instabAcc + toTarget * k - vel * c;
 
     // In Magic 8-Ball core-detail mode, gently contain core fluid particles within the central lens
     if (u_detailMode > 0.5 && length(a_target - vec2(0.5)) <= u_detailRadius) {
@@ -396,6 +421,7 @@
   uniform float u_emberIntensity;
   uniform float u_glowLuminosity;
   uniform float u_colorVariation;
+  uniform float u_instability;
 
   out vec3 v_col;
   out float v_alpha;
@@ -428,7 +454,7 @@
     baseCol = mix(baseCol, concordTone, max(0.0, coolWeight) * (ch == 2 ? 1.1 : 0.65));
     baseCol = mix(baseCol, emberTone * 1.25, emberWeight);
 
-    float rgbMix = clamp((speed * 1.35 * u_rgbPersistence + u_energy * 0.42) * u_rgbSeparation, 0.0, 0.84);
+    float rgbMix = clamp(((speed * 1.35 * u_rgbPersistence + u_energy * 0.42) * u_rgbSeparation) + (u_instability * 0.30), 0.0, 0.88);
     vec3 col = mix(baseCol, rgb, rgbMix);
 
     float toneShift = 1.0 + (idHash - 0.5) * 2.0 * u_colorVariation;
@@ -437,7 +463,12 @@
     v_col = col;
     v_alpha = clamp((0.74 + speed * 0.42) * (0.78 + 0.22 * u_glowLuminosity), 0.20, 0.96);
 
-    vec2 clip = vec2(a_pos.x * 2.0 - 1.0, 1.0 - a_pos.y * 2.0);
+    vec2 drawPos = a_pos;
+    if (u_instability > 0.05) {
+      float chShift = (float(ch) - 1.0) * 0.0024 * u_instability;
+      drawPos += vec2(chShift, -chShift * 0.55);
+    }
+    vec2 clip = vec2(drawPos.x * 2.0 - 1.0, 1.0 - drawPos.y * 2.0);
     gl_Position = vec4(clip, 0.0, 1.0);
     gl_PointSize = clamp(u_pointSize + (speed > 0.45 ? 0.75 : 0.0), 1.5, 8.0);
   }
@@ -575,6 +606,8 @@
     var sensorDetach = 0;
     var detailMode = false;
     var detailRadius = 0.242;
+    var instabilityAmt = 0;
+    var simSpeedBoost = 1.0;
 
     var readIdx = 0;
     var rafId = null;
@@ -892,6 +925,8 @@
       }
 
       if (triggerDisruption) {
+        instabilityAmt = tOpts.unstableManifestation ? Math.max(0, Math.min(1.0, Number(tOpts.instability != null ? tOpts.instability : 0.78))) : 0;
+        simSpeedBoost = Number.isFinite(tOpts.speedMultiplier) ? Math.max(0.5, Math.min(3.0, tOpts.speedMultiplier)) : 1.0;
         var isCoreDetail = Boolean(tOpts.transitionStyle === "core_detail" && hadPrev && prevBaked);
         detailMode = isCoreDetail;
         if (isCoreDetail && Number.isFinite(tOpts.coreRadius)) {
@@ -1115,6 +1150,7 @@
       gl.uniform1f(gl.getUniformLocation(simProg, "u_touchImpulse"), touchImpulseAmt);
       gl.uniform1f(gl.getUniformLocation(simProg, "u_detailMode"), detailMode ? 1.0 : 0.0);
       gl.uniform1f(gl.getUniformLocation(simProg, "u_detailRadius"), detailRadius);
+      gl.uniform1f(gl.getUniformLocation(simProg, "u_instability"), reducedMotion ? 0.0 : instabilityAmt);
 
       if (checkGlErrors && typeof gl.getError === "function") while (gl.getError() !== 0) {}
 
@@ -1173,8 +1209,8 @@
       }
 
       if (advanceSim && !reducedMotion) {
-        var totalEffDt = Math.min(0.033, Math.max(0.002, dt)) * params.simSpeed;
-        var substeps = Math.max(1, Math.min(4, Math.ceil(totalEffDt / MAX_SUBSTEP)));
+        var totalEffDt = Math.min(0.033, Math.max(0.002, dt)) * params.simSpeed * simSpeedBoost;
+        var substeps = Math.max(1, Math.min(6, Math.ceil(totalEffDt / MAX_SUBSTEP)));
         var subDt = totalEffDt / substeps;
         for (var s = 0; s < substeps; s++) runPhysicsSubstep(subDt);
 
@@ -1228,6 +1264,7 @@
         gl.uniform1f(gl.getUniformLocation(drawProg, "u_emberIntensity"), params.emberIntensity);
         gl.uniform1f(gl.getUniformLocation(drawProg, "u_glowLuminosity"), params.glowLuminosity);
         gl.uniform1f(gl.getUniformLocation(drawProg, "u_colorVariation"), params.colorVariation);
+        gl.uniform1f(gl.getUniformLocation(drawProg, "u_instability"), reducedMotion ? 0.0 : instabilityAmt);
         gl.bindVertexArray(drawVaos[readIdx]);
         gl.drawArrays(gl.POINTS, 0, activeCount);
         gl.bindVertexArray(null);

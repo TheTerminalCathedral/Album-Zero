@@ -92,6 +92,7 @@
     var sensorState = { tiltX: 0, tiltY: 0, inertiaX: 0, inertiaY: 0 };
     var settledTiltX = 0, settledTiltY = 0, sensorActivity = 0, sensorDetach = 0;
     var detailMode = false, detailRadius = 0.242;
+    var instabilityAmt = 0, simSpeedBoost = 1.0;
     var currentBaked = null;
 
     function reallocBuffers(newW, newH) {
@@ -247,6 +248,8 @@
       }
 
       if (triggerDisruption) {
+        instabilityAmt = tOpts.unstableManifestation ? Math.max(0, Math.min(1.0, Number(tOpts.instability != null ? tOpts.instability : 0.78))) : 0;
+        simSpeedBoost = Number.isFinite(tOpts.speedMultiplier) ? Math.max(0.5, Math.min(3.0, tOpts.speedMultiplier)) : 1.0;
         var isCoreDetail = Boolean(tOpts.transitionStyle === "core_detail" && hadPrev && sameDims);
         detailMode = isCoreDetail;
         if (isCoreDetail && Number.isFinite(tOpts.coreRadius)) {
@@ -384,6 +387,17 @@
               fluidCount += 1; continue;
             }
           }
+          if (instabilityAmt > 0.05) {
+            var pWave = hashNoise2D(Math.floor(x * 18) + Math.floor(simTime * 5.2), Math.floor(y * 18) + 3.7);
+            if (pWave < (0.24 * instabilityAmt) && hashNoise2D(x * 110 + simTime, y * 110) < (0.55 * instabilityAmt)) {
+              pState[i] = 0;
+              var cIdxI = cellGridXY[i * 2 + 1] * gridW + cellGridXY[i * 2];
+              if (cellOccupied[cIdxI]) { cellOccupied[cIdxI] = 0; completedOccupiedPixels -= cellPixelCounts[i]; }
+              vx[i] = (hashNoise2D(x * 97 + simTime, y * 53) - 0.5) * 0.24 * instabilityAmt;
+              vy[i] = (hashNoise2D(x * 53, y * 131 - simTime) - 0.5) * 0.24 * instabilityAmt;
+              fluidCount += 1; continue;
+            }
+          }
           crysCount += 1; continue;
         }
 
@@ -452,8 +466,8 @@
       var counts = { waitingCount: 0, fluidCount: 0, crysCount: 0 };
 
       if (advanceSim && !reducedMotion && activeCount > 0) {
-        var totalEffDt = Math.min(0.033, Math.max(0.002, dt)) * params.simSpeed;
-        var substeps = Math.max(1, Math.min(4, Math.ceil(totalEffDt / MAX_SUBSTEP)));
+        var totalEffDt = Math.min(0.033, Math.max(0.002, dt)) * params.simSpeed * simSpeedBoost;
+        var substeps = Math.max(1, Math.min(6, Math.ceil(totalEffDt / MAX_SUBSTEP)));
         var subDt = totalEffDt / substeps;
         for (var s = 0; s < substeps; s++) counts = runPhysicsSubstep(subDt);
       } else {

@@ -68,13 +68,26 @@
   var isTextFallbackOpen = false;
   var isGlimpseActive = false;
   var isGlimpseConverged = false;
+  var glimpseMode = "none"; // "none" | "entrance" | "channel"
+  var glimpseToken = 0;
+  var pendingTargetView = 0;
+  var pendingOrigin = [0.5, 0.5];
   var glimpseTimer = null;
   var glimpseSafetyTimer = null;
-  var GLIMPSE_HOLD_AFTER_CONVERGE_MS = 1000; // Stable 1.0s presentation hold strictly AFTER full convergence
-  var GLIMPSE_SAFETY_TIMEOUT_MS = 4800; // Bounded safety net if a slow device hasn't slept yet
+  var GLIMPSE_HOLD_AFTER_CONVERGE_MS = 480; // ~50% faster fleeting hold if fully settled early
+  var GLIMPSE_ENTRANCE_MS = 1550; // ~50% faster fleeting entrance glimpse (unstable manifestation)
+  var GLIMPSE_CHANNEL_MS = 760; // Faster procedural Cathedral manifestation during main channel switches
   var entranceGlimpseSeed = null;
+  var lastGlimpseSeed = null;
+  var glimpseSeedSeq = 0;
   var resizeTimer = null;
   var lastBakeKey = "";
+
+  function generateFreshTransientSeed() {
+    glimpseSeedSeq += 1;
+    var s = (((Date.now() & 0xFFFFFFFF) ^ Math.floor(Math.random() * 0xFFFFFFFF) ^ Math.imul(glimpseSeedSeq, 2654435761)) >>> 0) || 0xCA74ED41;
+    return s;
+  }
 
   function resolveEntranceGlimpseSeed() {
     if (entranceGlimpseSeed !== null) return entranceGlimpseSeed;
@@ -89,8 +102,7 @@
         }
       }
     }
-    // Fresh transient 32-bit random seed per entrance (zero storage, zero fingerprinting)
-    entranceGlimpseSeed = (((Date.now() & 0xFFFFFFFF) ^ Math.floor(Math.random() * 0xFFFFFFFF)) >>> 0) || 0xCA74ED41;
+    entranceGlimpseSeed = generateFreshTransientSeed();
     return entranceGlimpseSeed;
   }
 
@@ -224,9 +236,8 @@
   function activateControl(ctrl, ox, oy) {
     if (!ctrl || isExiting) return;
     if (ctrl.action === "channel" && typeof ctrl.targetView === "number") {
-      // Main channel change: existing full reconstruction (open target channel on its default overview)
-      currentDetailIndexByView[ctrl.targetView] = 0;
-      bakeAndRender(ctrl.targetView, true, ox != null ? ox : 0.5, oy != null ? oy : 0.5);
+      // Main channel change: current interface -> fragmentation -> brief unstable procedural Cathedral -> selected channel
+      transitionToChannel(ctrl.targetView, ox != null ? ox : 0.5, oy != null ? oy : 0.5);
     } else if (ctrl.action === "detail_step" && typeof ctrl.targetDetailIndex === "number") {
       // Detail view change (CH02..08): subtle Magic 8-Ball central material transformation + small control impulse
       currentDetailIndexByView[currentView] = ctrl.targetDetailIndex;
@@ -468,17 +479,22 @@
   }
 
   /**
-   * Phase 3 -> 4: Simplification / Interpretation Collapse Transition.
-   * Destabilizes the grand True Terminal Cathedral precursor mandala and reorganizes its
-   * pixel matter directly into the approved local Observation Ledger astrolabe.
+   * Simplification / Interpretation Collapse Transition.
+   * Destabilizes the unstable procedural Cathedral manifestation and reorganizes its
+   * pixel matter directly into the target approved Ledger channel (normal stable physics).
    */
   function finishGlimpseToLedger() {
     if (!isGlimpseActive) return false;
     isGlimpseActive = false;
     isGlimpseConverged = false;
+    glimpseMode = "none";
+    glimpseToken += 1;
     clearGlimpseTimer();
+    var targetV = pendingTargetView;
+    var ox = pendingOrigin[0], oy = pendingOrigin[1];
     if (!isTextFallbackOpen && renderer && !isExiting) {
-      bakeAndRender(currentView, true, 0.5, 0.5);
+      currentDetailIndexByView[targetV] = 0;
+      bakeAndRender(targetV, true, ox, oy);
     }
     return true;
   }
@@ -487,23 +503,38 @@
     if (!isGlimpseActive || isGlimpseConverged) return;
     isGlimpseConverged = true;
     clearGlimpseTimer();
-    // CHAOS -> MONUMENTAL PRECISION (1.0s stable hold after actual convergence) -> HUMAN INTERPRETATION
+    var myTok = glimpseToken;
+    var holdMs = glimpseMode === "channel" ? 240 : GLIMPSE_HOLD_AFTER_CONVERGE_MS;
     glimpseTimer = window.setTimeout(function () {
-      finishGlimpseToLedger();
-    }, GLIMPSE_HOLD_AFTER_CONVERGE_MS);
+      if (myTok === glimpseToken) finishGlimpseToLedger();
+    }, holdMs);
   }
 
-  function startTrueCathedralGlimpse() {
+  /**
+   * Starts a fleeting, physically unstable procedural Cathedral manifestation:
+   *   - mode === "entrance": initial CRT/Breach emergence (~1.55s, speed 1.65x, instability 0.78)
+   *   - mode === "channel": main channel switch (~0.76s, speed 2.15x, instability 0.82, fresh seed every switch)
+   * Interruption-safe: any rapid switch cancels previous timers with zero queued animations.
+   */
+  function startProceduralManifestation(modeKind, targetViewIdx, ox, oy) {
     if (!renderer || reducedMotion || typeof Baker.bakeTrueCathedralGlimpse !== "function") {
       return false;
     }
+    clearGlimpseTimer();
+    glimpseToken += 1;
+    var myTok = glimpseToken;
+
     var dims = computeStageDimensions();
     var q = resolveQualityProfile(dims);
     applyCanvasSize(dims);
     var prof = q.profile;
     var baseRes = prof.bakedResolution || 768;
     var budget = Math.min(renderer.maxParticles || prof.particleCount || 16000, prof.particleCount || 16000);
-    var seed = resolveEntranceGlimpseSeed();
+
+    var isEntrance = (modeKind === "entrance");
+    var seed = isEntrance ? resolveEntranceGlimpseSeed() : generateFreshTransientSeed();
+    lastGlimpseSeed = seed;
+
     var glimpseBaked = Baker.bakeTrueCathedralGlimpse(baseRes, budget, dims.mode, seed);
 
     lastBaked = glimpseBaked;
@@ -511,20 +542,48 @@
     lastBakeKey = dims.mode + ":" + dims.cssW + "x" + dims.cssH;
     isGlimpseActive = true;
     isGlimpseConverged = false;
+    glimpseMode = modeKind;
+    pendingTargetView = typeof targetViewIdx === "number" ? targetViewIdx : currentView;
+    pendingOrigin = [ox != null ? ox : 0.5, oy != null ? oy : 0.5];
     renderSemanticControls(currentLayout);
 
-    renderer.setBakedTarget(glimpseBaked, true, 0.5, 0.5, {
-      forceFreshStartup: true,
-      startupMode: enteredViaCrt ? "crt" : "concord"
+    renderer.setBakedTarget(glimpseBaked, true, pendingOrigin[0], pendingOrigin[1], {
+      forceFreshStartup: isEntrance,
+      startupMode: isEntrance ? (enteredViaCrt ? "crt" : "concord") : undefined,
+      unstableManifestation: true,
+      instability: isEntrance ? 0.78 : 0.82,
+      speedMultiplier: isEntrance ? 1.65 : 2.15
     });
-    announce("Native structure unresolved. Engaging local interpretive reconstruction.");
 
-    clearGlimpseTimer();
-    // Bounded safety fallback only; normal progression waits for actual RECONSTRUCTION_COMPLETE -> 1.0s hold!
+    if (isEntrance) {
+      announce("Native structure unresolved. Engaging local interpretive reconstruction.");
+    }
+
+    var durationMs = isEntrance ? GLIMPSE_ENTRANCE_MS : GLIMPSE_CHANNEL_MS;
     glimpseSafetyTimer = window.setTimeout(function () {
-      finishGlimpseToLedger();
-    }, GLIMPSE_SAFETY_TIMEOUT_MS);
+      if (myTok === glimpseToken) finishGlimpseToLedger();
+    }, durationMs);
     return true;
+  }
+
+  function transitionToChannel(targetViewIdx, ox, oy) {
+    if (isExiting) return;
+    currentDetailIndexByView[targetViewIdx] = 0;
+    if (reducedMotion || isTextFallbackOpen || !renderer) {
+      clearGlimpseTimer();
+      isGlimpseActive = false;
+      glimpseMode = "none";
+      bakeAndRender(targetViewIdx, true, ox != null ? ox : 0.5, oy != null ? oy : 0.5);
+      return;
+    }
+    // Current interface -> pixel fragmentation -> fresh procedural Cathedral manifestation -> simplification -> target channel
+    if (!startProceduralManifestation("channel", targetViewIdx, ox, oy)) {
+      bakeAndRender(targetViewIdx, true, ox != null ? ox : 0.5, oy != null ? oy : 0.5);
+    }
+  }
+
+  function startTrueCathedralGlimpse() {
+    return startProceduralManifestation("entrance", 0, 0.5, 0.5);
   }
 
   function initRenderer() {
@@ -1079,11 +1138,14 @@
     isTextFallbackOpen: function () { return isTextFallbackOpen; },
     isGlimpseActive: function () { return isGlimpseActive; },
     isGlimpseConverged: function () { return isGlimpseConverged; },
-    getGlimpseSeed: function () { return entranceGlimpseSeed; },
+    getGlimpseMode: function () { return glimpseMode; },
+    getGlimpseSeed: function () { return lastGlimpseSeed !== null ? lastGlimpseSeed : entranceGlimpseSeed; },
     skipGlimpse: finishGlimpseToLedger,
+    transitionToChannel: transitionToChannel,
     navigateToChannel: function (viewIdx) {
       clearGlimpseTimer();
       isGlimpseActive = false;
+      glimpseMode = "none";
       currentDetailIndexByView[viewIdx] = 0;
       bakeAndRender(viewIdx, true, 0.5, 0.5);
     },

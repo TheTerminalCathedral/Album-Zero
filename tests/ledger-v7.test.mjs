@@ -1315,17 +1315,17 @@ test("V7-17. [Procedural Cathedral Glimpse] Lore boot lines, multi-seed procedur
   assert.ok(arches.size >= 3, "Should exercise at least 3 distinct gothic/circuit arch motifs");
   assert.ok(themes.size >= 3, "Should exercise at least 3 distinct Gold/Concord illumination harmonies");
 
-  // 3. CRT entrance (#crt-enter) with explicit ?seed=424242 reproduces deterministic glimpse,
-  //    starts un-converged (hold ONLY starts after RECONSTRUCTION_COMPLETE, NOT from animation start!),
-  //    then Space simplifies cleanly into approved 01 Activity Over Time Ledger!
+  // 3. Physical pixel instability shader uniform & fleeting timing (~50% faster entrance, even faster channel switch)
   const appSrc = fs.readFileSync(path.join(REPO_ROOT, "hub/dm/ledger-app-v7.js"), "utf8");
-  assert.match(appSrc, /GLIMPSE_HOLD_AFTER_CONVERGE_MS\s*=\s*(800|900|1000|1100|1200)/, "Presentation hold after convergence must be 0.8-1.2s");
-  assert.match(appSrc, /reason === "RECONSTRUCTION_COMPLETE"/, "Hold must trigger ONLY after actual RECONSTRUCTION_COMPLETE");
+  const glSrc = fs.readFileSync(path.join(REPO_ROOT, "hub/dm/renderer-webgl2-v5.js"), "utf8");
+  assert.match(glSrc, /uniform float u_instability;/, "WebGL2 shaders must implement physical u_instability particle dynamics");
+  assert.match(appSrc, /GLIMPSE_ENTRANCE_MS\s*=\s*1550/, "Entrance glimpse must be ~50% faster (fleeting ~1.55s)");
+  assert.match(appSrc, /GLIMPSE_CHANNEL_MS\s*=\s*760/, "Main channel manifestation must be noticeably faster than initial entrance");
 
   const crtH = createIntegratedRuntimeHarness({ search: "?fixture=synthetic&seed=424242", hash: "#crt-enter", width: 412, height: 915 });
   await crtH.runtime.readyPromise;
   assert.equal(crtH.runtime.isGlimpseActive(), true);
-  assert.equal(crtH.runtime.isGlimpseConverged(), false, "Glimpse must NOT claim converged before actual completion");
+  assert.equal(crtH.runtime.getGlimpseMode(), "entrance");
   assert.equal(crtH.runtime.getGlimpseSeed(), 424242);
   const glimpseBaked = crtH.runtime.getLastBaked();
   assert.equal(glimpseBaked.isGlimpse, true);
@@ -1345,6 +1345,22 @@ test("V7-17. [Procedural Cathedral Glimpse] Lore boot lines, multi-seed procedur
   assert.equal(finalBaked.isGlimpse, undefined);
   assert.equal(finalBaked.info.code, "01");
   assert.equal(finalBaked.info.title, "ACTIVITY OVER TIME");
+
+  // 4. Main channel transitions reuse procedural Cathedral with fresh seed per switch & clean rapid interruption!
+  // (Harness runs <1000ms timers immediately, so GLIMPSE_CHANNEL_MS=760 completes end-to-end into target channel)
+  crtH.runtime.transitionToChannel(2, 0.3, 0.3);
+  const seedCh2 = crtH.runtime.getGlimpseSeed();
+  assert.notEqual(seedCh2, 424242, "Channel transition must generate a fresh procedural seed");
+  assert.equal(crtH.runtime.getCurrentView(), 2);
+  assert.equal(crtH.runtime.getLastBaked().info.code, "03");
+
+  // Second channel switch generates another distinct fresh seed and lands cleanly on channel 3 (04 Projects & Records)
+  crtH.runtime.transitionToChannel(3, 0.7, 0.3);
+  const seedCh3 = crtH.runtime.getGlimpseSeed();
+  assert.notEqual(seedCh3, seedCh2, "Subsequent channel switch must generate another fresh seed");
+  assert.equal(crtH.runtime.isGlimpseActive(), false);
+  assert.equal(crtH.runtime.getCurrentView(), 3);
+  assert.equal(crtH.runtime.getLastBaked().info.code, "04");
 
   crtH.dispatchWindow("keydown", { key: "Escape" });
 });
