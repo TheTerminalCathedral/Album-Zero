@@ -62,11 +62,20 @@
     var reducedMotion = false;
     var listenerAttached = false;
 
-    // Transient bounded sensor vectors only (never persisted, never logged as history)
+    // Transient bounded sensor vectors + neutral hold calibration (never persisted, never logged)
     var tiltX = 0;
     var tiltY = 0;
     var inertiaX = 0;
     var inertiaY = 0;
+    var baseGamma = null;
+    var baseBeta = null;
+    var lastEventMs = 0;
+
+    function emitForces() {
+      var f = getBoundedForces();
+      if (typeof opts.onUpdate === "function") opts.onUpdate(f);
+      if (typeof opts.onForces === "function") opts.onForces(f);
+    }
 
     function getScreenAngle() {
       if (opts.getScreenAngle) return opts.getScreenAngle();
@@ -80,28 +89,34 @@
     function processOrientation(gamma, beta) {
       if (!active || suspended) return;
       if (!Number.isFinite(gamma) || !Number.isFinite(beta)) return;
-      // Normalize gentle wrist tilts (~35 deg = full unit) with dead zone
-      var rawX = clamp(gamma / 35, -1, 1);
-      var rawY = clamp((beta - 35) / 35, -1, 1); // ~35 deg natural handheld pitch neutral
+      // Calibrate natural handheld resting posture on first event
+      if (baseGamma === null || baseBeta === null) {
+        baseGamma = gamma;
+        baseBeta = clamp(beta, 10, 75);
+      }
+      var rawX = clamp((gamma - baseGamma) / 30, -1, 1);
+      var rawY = clamp((beta - baseBeta) / 30, -1, 1);
       var comp = compensateOrientation(rawX, rawY, getScreenAngle());
-      var dzX = applyDeadZone(comp.x, 0.06) * sensitivity;
-      var dzY = applyDeadZone(comp.y, 0.06) * sensitivity;
+      var dzX = applyDeadZone(comp.x, 0.05) * sensitivity;
+      var dzY = applyDeadZone(comp.y, 0.05) * sensitivity;
       tiltX += (clamp(dzX, -1, 1) - tiltX) * smoothing;
       tiltY += (clamp(dzY, -1, 1) - tiltY) * smoothing;
-      if (typeof opts.onUpdate === "function") opts.onUpdate(getBoundedForces());
+      lastEventMs = Date.now();
+      emitForces();
     }
 
     function processMotion(ax, ay) {
       if (!active || suspended) return;
       if (!Number.isFinite(ax) || !Number.isFinite(ay)) return;
-      var rawX = clamp(-ax / 8.0, -1, 1);
-      var rawY = clamp(ay / 8.0, -1, 1);
+      var rawX = clamp(-ax / 6.5, -1, 1);
+      var rawY = clamp(ay / 6.5, -1, 1);
       var comp = compensateOrientation(rawX, rawY, getScreenAngle());
-      var dzX = applyDeadZone(comp.x, 0.08) * sensitivity;
-      var dzY = applyDeadZone(comp.y, 0.08) * sensitivity;
+      var dzX = applyDeadZone(comp.x, 0.06) * sensitivity;
+      var dzY = applyDeadZone(comp.y, 0.06) * sensitivity;
       inertiaX += (clamp(dzX, -1, 1) - inertiaX) * smoothing;
       inertiaY += (clamp(dzY, -1, 1) - inertiaY) * smoothing;
-      if (typeof opts.onUpdate === "function") opts.onUpdate(getBoundedForces());
+      lastEventMs = Date.now();
+      emitForces();
     }
 
     function onOrientationEvent(ev) {
@@ -110,8 +125,14 @@
 
     function onMotionEvent(ev) {
       if (!ev) return;
-      var acc = ev.acceleration || ev.accelerationIncludingGravity;
-      if (acc && acc.x != null && acc.y != null) processMotion(acc.x, acc.y);
+      var acc = (ev.acceleration && ev.acceleration.x != null && ev.acceleration.y != null)
+        ? ev.acceleration
+        : ev.accelerationIncludingGravity;
+      if (acc && acc.x != null && acc.y != null) {
+        // When falling back to accelerationIncludingGravity, damp static gravity bias
+        var scale = (acc === ev.acceleration) ? 1.0 : 0.35;
+        processMotion(acc.x * scale, acc.y * scale);
+      }
     }
 
     function attachListeners() {

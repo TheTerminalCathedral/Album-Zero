@@ -114,23 +114,27 @@
     var P = getGeo().PALETTE;
     var x = Math.round(ctrl.x * w), y = Math.round(ctrl.y * h);
     var bw = Math.round(ctrl.w * w), bh = Math.round(ctrl.h * h);
-    var med = Math.max(2, Math.round(2.5 * sc));
+    var med = Math.max(2, Math.round(2.2 * sc));
+    var isTab = Boolean(ctrl.isResolutionTab);
+    var isActiveTab = isTab && Boolean(ctrl.isActive);
 
-    pxRect(ctx, x, y, bw, bh, "rgba(22, 35, 48, 0.95)");
-    pxRect(ctx, x + 5 * sc, y + 5 * sc, bw - 10 * sc, bh - 10 * sc, "rgba(8, 13, 18, 0.98)");
-    pxRect(ctx, x, y, bw, med, ctrl.accent);
-    pxRect(ctx, x, y + bh - med, bw, med, P.gold);
-    pxRect(ctx, x, y, med, bh, ctrl.accent);
-    pxRect(ctx, x + bw - med, y, med, bh, ctrl.accent);
+    pxRect(ctx, x, y, bw, bh, isActiveTab ? "rgba(38, 66, 88, 0.96)" : "rgba(18, 29, 40, 0.95)");
+    pxRect(ctx, x + 3 * sc, y + 3 * sc, bw - 6 * sc, bh - 6 * sc, isActiveTab ? "rgba(16, 30, 42, 0.98)" : "rgba(8, 13, 18, 0.98)");
+    pxRect(ctx, x, y, bw, med, isActiveTab ? P.concordBright : ctrl.accent);
+    pxRect(ctx, x, y + bh - med, bw, med, isActiveTab ? P.concordBright : P.goldDim);
+    pxRect(ctx, x, y, med, bh, isActiveTab ? P.concordBright : ctrl.accent);
+    pxRect(ctx, x + bw - med, y, med, bh, isActiveTab ? P.concordBright : ctrl.accent);
 
-    var rv = Math.max(2, Math.round(3 * sc));
-    pxRect(ctx, x + 6 * sc, y + 6 * sc, rv, rv, P.goldBright);
-    pxRect(ctx, x + bw - 6 * sc - rv, y + 6 * sc, rv, rv, P.goldBright);
-    pxRect(ctx, x + 6 * sc, y + bh - 6 * sc - rv, rv, rv, P.gold);
-    pxRect(ctx, x + bw - 6 * sc - rv, y + bh - 6 * sc - rv, rv, rv, P.gold);
+    var rv = Math.max(2, Math.round((isTab ? 2.2 : 3) * sc));
+    pxRect(ctx, x + 5 * sc, y + 5 * sc, rv, rv, isActiveTab ? P.concordBright : P.goldBright);
+    pxRect(ctx, x + bw - 5 * sc - rv, y + 5 * sc, rv, rv, isActiveTab ? P.concordBright : P.goldBright);
+    pxRect(ctx, x + 5 * sc, y + bh - 5 * sc - rv, rv, rv, P.gold);
+    pxRect(ctx, x + bw - 5 * sc - rv, y + bh - 5 * sc - rv, rv, rv, P.gold);
 
-    var fontPx = Math.max(15, Math.min(Math.round(bh * 0.30), Math.round(22 * sc)));
-    drawCrispTwoLineLabel(ctx, x + bw * 0.5, y + bh * 0.5, ctrl.lines, fontPx, "#FFFFFF", ctrl.accent, 0);
+    var fontPx = isTab
+      ? Math.max(12, Math.min(Math.round(bh * 0.42), Math.round(16 * sc)))
+      : Math.max(15, Math.min(Math.round(bh * 0.30), Math.round(22 * sc)));
+    drawCrispTwoLineLabel(ctx, x + bw * 0.5, y + bh * 0.5, ctrl.lines, fontPx, isActiveTab ? "#FFFFFF" : "#D6E6F2", isActiveTab ? P.concordBright : ctrl.accent, 0);
   }
 
   function allocateMaterialCells(rgbaPixels, width, height, maxBudget, seed, alphaThreshold) {
@@ -282,7 +286,7 @@
     return s.slice(0, 18).toUpperCase();
   }
 
-  function extractCoreInfo(viewIndex, summary, status) {
+  function extractCoreInfo(viewIndex, summary, status, timelineResolution) {
     var Ledger = root.CathedralLedger;
     var Geo = getGeo();
     var view = Geo.CHANNEL_VIEWS[viewIndex] || Geo.CHANNEL_VIEWS[0];
@@ -352,12 +356,16 @@
         }
       } else if (viewIndex === 6) {
         timeline = Ledger && typeof Ledger.selectActivityTimeline === "function"
-          ? Ledger.selectActivityTimeline(summary, status && status.timeBuckets)
+          ? Ledger.selectActivityTimeline(summary, status && status.timeBuckets, timelineResolution || "auto")
           : null;
         if (timeline && timeline.points && timeline.points.length > 0) {
           contextLine = timeline.subtitle;
           var latestPt = timeline.points[timeline.points.length - 1];
           detailLines.push("LATEST (" + latestPt.shortLabel + "): " + latestPt.value);
+        } else if (timeline && timeline.unavailable) {
+          contextLine = timeline.heading;
+          detailLines.push(timeline.subtitle);
+          detailLines.push("SELECT ANOTHER SCALE");
         } else {
           detailLines.push("NO ACTIVITY RECORDED YET");
         }
@@ -378,8 +386,10 @@
 
     var rawPrimary = (viewIndex === 0 && status && status.state === "ready" && summary && summary.overview && summary.overview.interestTotalDisplay)
       ? summary.overview.interestTotalDisplay
-      : (viewIndex === 6 && timeline && timeline.points && timeline.points.length > 0
-          ? String(timeline.points.reduce(function (acc, pt) { return acc + (pt.value || 0); }, 0))
+      : (viewIndex === 6 && timeline
+          ? (timeline.points && timeline.points.length > 0
+              ? String(timeline.points.reduce(function (acc, pt) { return acc + (pt.value || 0); }, 0))
+              : "NO DATA")
           : readout.primary);
     var primaryShort = formatCompactPrimary(rawPrimary);
     return {
@@ -395,29 +405,21 @@
     };
   }
 
-  function bakeLedgerView(viewIndex, summary, status, baseResolution, maxParticles, geometryMode, cssWidth, cssHeight) {
+  function bakeLedgerView(viewIndex, summary, status, baseResolution, maxParticles, geometryMode, cssWidth, cssHeight, timelineResolution) {
     var t0 = typeof performance !== "undefined" ? performance.now() : Date.now();
     var Geo = getGeo();
     var P = Geo.PALETTE;
-    var layout = Geo.buildPhysicalLayout(viewIndex, geometryMode, cssWidth, cssHeight);
+    var layout = Geo.buildPhysicalLayout(viewIndex, geometryMode, cssWidth, cssHeight, timelineResolution || "auto");
     var mode = layout.mode;
     var view = layout.view;
-    var info = extractCoreInfo(viewIndex, summary, status);
+    var info = extractCoreInfo(viewIndex, summary, status, timelineResolution || "auto");
 
+    // Strictly square 1:1 bake on ALL viewports (desktop, portrait, landscape) -> mathematically circular!
     var baseRes = Math.max(512, Math.min(1024, Math.round(baseResolution || 768)));
-    var w, h;
-    if (mode === "portrait") {
-      w = Math.round(baseRes * 0.72);
-      h = Math.min(1024, Math.round(w / layout.aspectRatio));
-    } else if (mode === "landscape") {
-      w = baseRes;
-      h = Math.max(360, Math.round(w / layout.aspectRatio));
-    } else {
-      w = baseRes; h = baseRes;
-    }
-    w = (w & ~1) || 512; h = (h & ~1) || 512;
+    var w = (baseRes & ~1) || 768;
+    var h = w;
     var budget = Math.max(500, Math.min(24000, Math.round(maxParticles || 16000)));
-    var sc = Math.min(w, h) / 768;
+    var sc = w / 768;
 
     var canvas = document.createElement("canvas");
     canvas.width = w; canvas.height = h;
@@ -426,48 +428,38 @@
 
     var fine = Math.max(1, Math.round(1.5 * sc)), med = Math.max(2, Math.round(2.5 * sc)), heavy = Math.max(3, Math.round(4 * sc));
     var coreCx = layout.core.cx * w, coreCy = layout.core.cy * h;
-    var coreR = mode === "portrait" ? Math.min(w * 0.36, h * 0.205) : (mode === "landscape" ? Math.min(w * 0.185, h * 0.40) : layout.core.r * w);
+    var coreR = layout.core.r * w;
 
     // 1. Vertical Concord Blue-White architectural light spine (Approved V5 signature)
-    pxRect(ctx, coreCx - fine, h * 0.018, fine * 2, h * 0.964, "rgba(131, 184, 215, 0.35)");
+    var spineBottom = viewIndex === 6 ? h * 0.896 : h * 0.964;
+    pxRect(ctx, coreCx - fine, h * 0.018, fine * 2, spineBottom - h * 0.018, "rgba(131, 184, 215, 0.35)");
     pxRect(ctx, coreCx - fine, h * 0.018, fine * 2, Math.max(20, coreCy - coreR - h * 0.02), P.concord);
     pxRect(ctx, coreCx, h * 0.018, fine, Math.max(20, coreCy - coreR - h * 0.02), P.concordBright);
 
-    // 2. Monumental Cathedral frame + 48-tick vernier + 8 riveted buttresses + 2 omitted fictional sectors
-    if (mode === "desktop") {
-      var rOuter = w * 0.456, rVernier = w * 0.436;
-      drawPixelArc(ctx, coreCx, coreCy, rOuter, 0, Math.PI * 2, med, viewIndex === 4 ? P.ember : P.gold, 0);
-      drawPixelArc(ctx, coreCx, coreCy, rOuter - 6 * sc, 0, Math.PI * 2, fine, P.steelLight, 0);
-      drawPixelArc(ctx, coreCx, coreCy, rVernier, 0, Math.PI * 2, fine, P.goldDim, 8);
-      for (var tick = 0; tick < 48; tick++) {
-        var ta = (tick / 48) * Math.PI * 2, major = tick % 6 === 0, len = (major ? 14 : 6) * sc;
-        drawPixelLine(ctx, coreCx + Math.cos(ta) * (rOuter - 2 * sc), coreCy + Math.sin(ta) * (rOuter - 2 * sc),
-          coreCx + Math.cos(ta) * (rOuter - 2 * sc - len), coreCy + Math.sin(ta) * (rOuter - 2 * sc - len),
-          major ? med : fine, major ? P.goldBright : P.steelLight, false);
-      }
-      for (var b = 0; b < 8; b++) {
-        var ba = (b / 8) * Math.PI * 2;
-        var bx = coreCx + Math.cos(ba) * (rOuter + 8 * sc), by = coreCy + Math.sin(ba) * (rOuter + 8 * sc);
-        pxRect(ctx, bx - med * 1.3, by - med * 1.3, med * 2.6, med * 2.6, b % 2 === 0 ? P.goldBright : P.steelLight);
-        pxRect(ctx, bx - fine * 0.5, by - fine * 0.5, fine, fine, P.black);
-      }
-      // Subtle dashed indicators for the 2 intentionally unassembled fictional sectors (left & right equator)
-      drawPixelArc(ctx, coreCx, coreCy, w * 0.345, -18 * DEG, 18 * DEG, fine, P.goldDim, 10);
-      drawPixelArc(ctx, coreCx, coreCy, w * 0.345, 162 * DEG, 198 * DEG, fine, P.goldDim, 10);
-    } else if (mode === "portrait") {
-      drawPixelArc(ctx, coreCx, coreCy, coreR + 18 * sc, 0, Math.PI * 2, med, P.gold, 0);
-      drawPixelArc(ctx, coreCx, coreCy, coreR + 28 * sc, 0, Math.PI * 2, fine, P.steelLight, 8);
-      drawPixelLine(ctx, w * 0.06, h * 0.482, w * 0.94, h * 0.482, med, P.gold, false);
-      drawPixelLine(ctx, w * 0.14, h * 0.489, w * 0.86, h * 0.489, fine, P.concord, true);
-    } else {
-      drawPixelArc(ctx, coreCx, coreCy, coreR + 14 * sc, 0, Math.PI * 2, med, P.gold, 0);
-      drawPixelArc(ctx, coreCx, coreCy, coreR + 24 * sc, 0, Math.PI * 2, fine, P.steelLight, 8);
-      drawPixelLine(ctx, w * 0.03, h * 0.05, w * 0.97, h * 0.05, med, P.goldDim, false);
-      drawPixelLine(ctx, w * 0.03, h * 0.95, w * 0.97, h * 0.95, med, P.goldDim, false);
+    // 2. Monumental Cathedral frame + 48-tick vernier + 8 riveted buttresses + 2 omitted fictional sectors (ALL viewports!)
+    var rOuter = w * (viewIndex === 6 ? 0.432 : 0.456);
+    var rVernier = rOuter - 16 * sc;
+    drawPixelArc(ctx, coreCx, coreCy, rOuter, 0, Math.PI * 2, med, viewIndex === 4 ? P.ember : P.gold, 0);
+    drawPixelArc(ctx, coreCx, coreCy, rOuter - 6 * sc, 0, Math.PI * 2, fine, P.steelLight, 0);
+    drawPixelArc(ctx, coreCx, coreCy, rVernier, 0, Math.PI * 2, fine, P.goldDim, 8);
+    for (var tick = 0; tick < 48; tick++) {
+      var ta = (tick / 48) * Math.PI * 2, major = tick % 6 === 0, len = (major ? 14 : 6) * sc;
+      drawPixelLine(ctx, coreCx + Math.cos(ta) * (rOuter - 2 * sc), coreCy + Math.sin(ta) * (rOuter - 2 * sc),
+        coreCx + Math.cos(ta) * (rOuter - 2 * sc - len), coreCy + Math.sin(ta) * (rOuter - 2 * sc - len),
+        major ? med : fine, major ? P.goldBright : P.steelLight, false);
     }
+    for (var b = 0; b < 8; b++) {
+      var ba = (b / 8) * Math.PI * 2;
+      var bx = coreCx + Math.cos(ba) * (rOuter + 8 * sc), by = coreCy + Math.sin(ba) * (rOuter + 8 * sc);
+      pxRect(ctx, bx - med * 1.3, by - med * 1.3, med * 2.6, med * 2.6, b % 2 === 0 ? P.goldBright : P.steelLight);
+      pxRect(ctx, bx - fine * 0.5, by - fine * 0.5, fine, fine, P.black);
+    }
+    // Subtle dashed indicators for the 2 intentionally unassembled fictional sectors (left & right equator)
+    drawPixelArc(ctx, coreCx, coreCy, w * 0.345, -18 * DEG, 18 * DEG, fine, P.goldDim, 10);
+    drawPixelArc(ctx, coreCx, coreCy, w * 0.345, 162 * DEG, 198 * DEG, fine, P.goldDim, 10);
 
-    // 3. Real Published Weekly Histogram Bars on CH-07 SIGNAL HISTORY (scaled strictly from known totals)
-    if (viewIndex === 6 && mode === "desktop" && summary && summary.weeklyTrend && summary.weeklyTrend.length > 0) {
+    // 3. Real Published Weekly Histogram Bars on outer core ring of 07 Activity Over Time
+    if (viewIndex === 6 && summary && summary.weeklyTrend && summary.weeklyTrend.length > 0) {
       var trend = summary.weeklyTrend;
       var maxKnown = 1;
       for (var t = 0; t < trend.length; t++) if (trend[t].interest_known_total > maxKnown) maxKnown = trend[t].interest_known_total;

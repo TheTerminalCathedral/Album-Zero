@@ -165,17 +165,21 @@ test("V7-3. Actual V5 Engine restored: 37 parameters, exact Beyond Interpretatio
   assert.equal(beyond.rgbSeparation, 0.66);
   assert.equal(beyond.emberIntensity, 1.10);
 
-  // Capability probing + profile selection
-  const noGlCaps = Q.probeRuntimeCapabilities({ getContext: () => null }, 1280, 800);
+  // Capability- & performance-driven 4-tier quality (Low / Medium / High / Ultra; NEVER blanket smartphone downgrade!)
+  const noGlCaps = Q.probeRuntimeCapabilities({ getContext: () => null }, 1280, 800, 1);
   assert.equal(noGlCaps.hasWebGL2, false);
   const noGlProf = Q.selectInitialProfile(noGlCaps);
-  assert.ok(noGlProf.particleCount > 0 && noGlProf.bakedResolution > 0);
+  assert.equal(noGlProf.id, "low");
 
-  const deskGlCaps = Q.probeRuntimeCapabilities({ getContext: () => ({ MAX_TEXTURE_SIZE: 3379, getParameter: () => 8192 }) }, 1440, 900);
-  assert.equal(deskGlCaps.hasWebGL2, true);
-  const deskProf = Q.selectInitialProfile(deskGlCaps);
-  assert.equal(deskProf.id, "high-desktop");
-  assert.ok(deskProf.particleCount >= noGlProf.particleCount && deskProf.bakedResolution >= noGlProf.bakedResolution);
+  const s25UltraCaps = Q.probeRuntimeCapabilities({ getContext: () => ({ MAX_TEXTURE_SIZE: 3379, getParameter: () => 8192 }) }, 412, 915, 3.5);
+  assert.equal(s25UltraCaps.hasWebGL2, true);
+  const s25Prof = Q.selectInitialProfile(s25UltraCaps);
+  assert.equal(s25Prof.id, "ultra", "Flagship smartphone with WebGL2 + 8192 texture MUST NOT be downgraded based on CSS width");
+  assert.equal(s25Prof.particleCount, 24000);
+  assert.equal(s25Prof.bakedResolution, 1024);
+
+  const deskGlCaps = Q.probeRuntimeCapabilities({ getContext: () => ({ MAX_TEXTURE_SIZE: 3379, getParameter: () => 4096 }) }, 1440, 900, 1);
+  assert.equal(Q.selectInitialProfile(deskGlCaps).id, "high");
 
   // CRT emergence zero center pile-up
   const st = B.createCrtEmergenceStartupState(4000, 0.22);
@@ -639,18 +643,22 @@ test("V7-9. [Integrated Runtime] CRT return flow, static fallback, and responsiv
   assert.equal(staticH.byId.get("v7-instrument-stage").hidden, true);
   assert.equal(staticH.byId.get("v7-text-fallback").hidden, false);
 
-  // 3. Smartphone portrait (390x844) & landscape (844x390) produce exact adaptive geometry & aspect ratios
-  const portH = createIntegratedRuntimeHarness({ search: "?fixture=synthetic", width: 390, height: 844 });
+  // 3. Smartphone portrait (412x915) & landscape (915x412) MUST preserve mathematically circular 1:1 geometry & radial arc controls!
+  const portH = createIntegratedRuntimeHarness({ search: "?fixture=synthetic", width: 412, height: 915 });
   await portH.runtime.readyPromise;
   const portBaked = portH.runtime.getLastBaked();
   assert.equal(portBaked.geometryMode, "portrait");
-  assert.ok(portBaked.height > portBaked.width, "Portrait baked canvas must be taller than wide");
+  assert.equal(portBaked.width, portBaked.height, "Portrait baked canvas must be 1:1 mathematically circular (zero oval distortion)");
+  assert.equal(portBaked.layout.aspectRatio, 1.0);
+  assert.ok(portBaked.layout.controls.every((c) => c.shape === "arc"), "Portrait navigation must preserve radial mechanical arc controls");
 
-  const landH = createIntegratedRuntimeHarness({ search: "?fixture=synthetic", width: 844, height: 390 });
+  const landH = createIntegratedRuntimeHarness({ search: "?fixture=synthetic", width: 915, height: 412 });
   await landH.runtime.readyPromise;
   const landBaked = landH.runtime.getLastBaked();
   assert.equal(landBaked.geometryMode, "landscape");
-  assert.ok(landBaked.width > landBaked.height, "Landscape baked canvas must be wider than tall");
+  assert.equal(landBaked.width, landBaked.height, "Landscape baked canvas must be 1:1 mathematically circular (zero oval distortion)");
+  assert.equal(landBaked.layout.aspectRatio, 1.0);
+  assert.ok(landBaked.layout.controls.every((c) => c.shape === "arc"), "Landscape navigation must preserve radial mechanical arc controls");
 });
 
 test("V7-10. [10-Point Staging E2E] Actual Code.gs + StagingTestHarness + publish-ledger.mjs -> published ledger rendered in approved V7 Digital Matter instrument", async () => {
@@ -877,4 +885,101 @@ test("V7-12. [Final Adjustment] Adaptive Activity Over Time (Hours -> Days -> We
   assert.equal(baked.info.code, "07");
   assert.equal(baked.info.timeline.scale, "weeks");
   assert.equal(baked.info.timeline.points.length, 1);
+});
+
+test("V7-13. [Channel 07 Resolution Controls & Sensor Delivery] AUTO/HOUR/DAY/WEEK/MONTH tabs, honest missing data, quiet live preservation & sensor calibration", async () => {
+  const h = createIntegratedRuntimeHarness({
+    search: "?fixture=staging&live=/mock-live?view=live",
+    width: 412,
+    height: 915,
+    fetchImpl: (url) => {
+      if (url === "staging-ledger-v2.json") {
+        return Promise.resolve({
+          ok: true,
+          status: 200,
+          json: () => Promise.resolve({
+            schema_version: 2,
+            ledger_kind: "public_observation_ledger",
+            synthetic: false,
+            small_count_threshold: 1,
+            published_at: "2026-12-01T21:17:54.593Z",
+            weeks: {
+              "2026-11-23": {
+                week_start: "2026-11-23",
+                interest_known_total: 18,
+                interest_suppressed_metrics: 0,
+                discovery_known_total: 6,
+                discovery_suppressed_metrics: 0,
+                interest: { area_ai: 18 },
+                discovery: { ref_github: 6 }
+              }
+            }
+          })
+        });
+      }
+      if (url === "/mock-live?view=live") {
+        return Promise.resolve({
+          ok: true,
+          status: 200,
+          json: () => Promise.resolve({
+            ok: true,
+            schema_version: 2,
+            live: true,
+            week_start: "2026-11-30",
+            updated_at_utc: "2026-12-02T06:35:00.000Z",
+            interest: { area_ai: 4 },
+            discovery: {},
+            time_buckets: {
+              hours: { "2026-12-02T05": 1, "2026-12-02T06": 3 },
+              days: { "2026-12-01": 5, "2026-12-02": 4 }
+            }
+          })
+        });
+      }
+      return Promise.resolve({ ok: false, status: 404, json: () => Promise.resolve({}) });
+    }
+  });
+  await h.runtime.readyPromise;
+  h.runtime.navigateToChannel(6); // 07 Activity Over Time
+
+  const layout = h.runtime.getCurrentLayout();
+  const resTabs = layout.controls.filter((c) => c.action === "resolution");
+  assert.equal(resTabs.length, 5, "Channel 07 must embed 5 Digital Matter resolution tabs (AUTO/HOUR/DAY/WEEK/MONTH)");
+
+  // Default AUTO selects days (2 days available, <3 weeks)
+  assert.equal(h.runtime.getTimelineResolution(), "auto");
+  assert.equal(h.runtime.getLastBaked().info.timeline.scale, "days");
+
+  // Manual override to HOURLY without leaving Channel 07
+  h.runtime.setTimelineResolution("hours");
+  assert.equal(h.runtime.getCurrentView(), 6);
+  assert.equal(h.runtime.getLastBaked().info.timeline.scale, "hours");
+  assert.equal(h.runtime.getLastBaked().info.timeline.points.length, 2);
+
+  // Quiet live update MUST preserve selected resolution ("hours")!
+  await h.runtime.pollLiveSnapshotOnce();
+  assert.equal(h.runtime.getTimelineResolution(), "hours");
+  assert.equal(h.runtime.getLastBaked().info.timeline.scale, "hours");
+
+  // Manual override to WEEKLY & MONTHLY
+  h.runtime.setTimelineResolution("weeks");
+  assert.equal(h.runtime.getLastBaked().info.timeline.scale, "weeks");
+  assert.equal(h.runtime.getLastBaked().info.timeline.points.length, 2);
+
+  // Diagnostics report active backend, tier, cellSize, and timelineResolution cleanly
+  const diag = h.runtime.getDiagnostics();
+  assert.equal(diag.timelineResolution, "weeks");
+  assert.equal(diag.geometryMode, "portrait");
+
+  // Sensor callback delivery (both onUpdate & onForces) + neutral posture calibration
+  let received = null;
+  const sc = h.ctx.DigitalMatterSensorsV5.createSensorController({
+    windowObj: { isSecureContext: true, DeviceOrientationEvent: function () {}, addEventListener() {}, removeEventListener() {} },
+    onForces: (f) => { received = f; }
+  });
+  sc.injectSyntheticSample({ gamma: 5, beta: 45 }); // neutral calibration point
+  sc.injectSyntheticSample({ gamma: 25, beta: 60 }); // tilted relative to neutral
+  assert.ok(received && received.active === true);
+  assert.ok(Math.abs(received.tiltX) > 0.05 || Math.abs(received.tiltY) > 0.05);
+  sc.destroy();
 });
