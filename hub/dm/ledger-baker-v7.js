@@ -392,14 +392,14 @@
         var bLive = Boolean(bgObj.hasLiveActivity);
         detailLines.push("LAUNCH CLICKS : " + formatCompactRowValue(bEntry));
         if (bSub > 0 && bLive) {
-          detailLines.push("RUNS : " + bStart + " LIVE / " + bSub + " END");
+          detailLines.push("STARTED : " + bStart + " · END : " + bSub);
           detailLines.push("RESOLVED : " + bRes + " · TILES : " + bTiles);
         } else if (bSub > 0) {
           detailLines.push("SUBMITTED RUNS : " + bSub);
           detailLines.push("RESOLVED RUNS : " + bRes);
         } else if (bStart > 0 || bLive) {
-          detailLines.push("RUNS STARTED (LIVE) : " + bStart);
-          detailLines.push("LIVE TILES DUG : " + bTiles);
+          detailLines.push("RUNS STARTED : " + bStart);
+          detailLines.push("TILES DUG (WK) : " + bTiles);
         } else if (bgObj.suppressedWeeks > 0) {
           detailLines.push("SUBMITTED RUNS : <5 (WEEKLY)");
           detailLines.push("OPT-IN · NOT UNIQUE PLAYERS");
