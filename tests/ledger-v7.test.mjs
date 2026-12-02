@@ -943,18 +943,25 @@ test("V7-13. [Channel 07 Resolution Controls & Sensor Delivery] AUTO/HOUR/DAY/WE
   h.runtime.navigateToChannel(6); // 07 Activity Over Time
 
   const layout = h.runtime.getCurrentLayout();
-  const resTabs = layout.controls.filter((c) => c.action === "resolution");
-  assert.equal(resTabs.length, 5, "Channel 07 must embed 5 Digital Matter resolution tabs (AUTO/HOUR/DAY/WEEK/MONTH)");
+  const rectCtrls = layout.controls.filter((c) => c.shape === "rect");
+  assert.equal(rectCtrls.length, 0, "Channel 07 must have ZERO external rectangular buttons outside the circular instrument");
+  const resCtrls = layout.controls.filter((c) => c.action === "resolution_step");
+  assert.equal(resCtrls.length, 2, "Channel 07 must have exactly 2 radial arc timeline controls (left prev, right next)");
+  assert.equal(resCtrls[0].id, "res-prev");
+  assert.equal(resCtrls[1].id, "res-next");
+  assert.ok(resCtrls.every((c) => c.shape === "arc"), "Both timeline controls must be radial arcs inside the circular instrument");
 
-  // Default AUTO selects days (2 days available, <3 weeks)
+  // Default entry opens on Channel 01 with AUTO selected; in Channel 07 AUTO selects days (2 days available, <3 weeks)
   assert.equal(h.runtime.getTimelineResolution(), "auto");
   assert.equal(h.runtime.getLastBaked().info.timeline.scale, "days");
+  assert.match(h.runtime.getLastBaked().info.contextLine, /^AUTO · /);
 
-  // Manual override to HOURLY without leaving Channel 07
+  // Manual cycling via right radial control (AUTO -> HOURLY) without leaving Channel 07
   h.runtime.setTimelineResolution("hours");
   assert.equal(h.runtime.getCurrentView(), 6);
   assert.equal(h.runtime.getLastBaked().info.timeline.scale, "hours");
   assert.equal(h.runtime.getLastBaked().info.timeline.points.length, 2);
+  assert.match(h.runtime.getLastBaked().info.contextLine, /^HOURLY · /);
 
   // Quiet live update MUST preserve selected resolution ("hours")!
   await h.runtime.pollLiveSnapshotOnce();
@@ -965,6 +972,15 @@ test("V7-13. [Channel 07 Resolution Controls & Sensor Delivery] AUTO/HOUR/DAY/WE
   h.runtime.setTimelineResolution("weeks");
   assert.equal(h.runtime.getLastBaked().info.timeline.scale, "weeks");
   assert.equal(h.runtime.getLastBaked().info.timeline.points.length, 2);
+
+  // Secret game ending entry (#breach-enter) opens on Channel 01 + AUTO, and Escape returns to main website (../../), NOT game!
+  const breachH = createIntegratedRuntimeHarness({ search: "?fixture=synthetic", hash: "#breach-enter" });
+  await breachH.runtime.readyPromise;
+  assert.equal(breachH.runtime.getCurrentView(), 0);
+  assert.equal(breachH.runtime.getTimelineResolution(), "auto");
+  breachH.dispatchWindow("keydown", { key: "Escape" });
+  assert.equal(breachH.navLog.backCount, 0, "#breach-enter must NOT navigate back into the game");
+  assert.equal(breachH.navLog.assigned[0], "../../", "#breach-enter exit must return to main website");
 
   // Diagnostics report active backend, tier, cellSize, and timelineResolution cleanly
   const diag = h.runtime.getDiagnostics();
@@ -982,4 +998,59 @@ test("V7-13. [Channel 07 Resolution Controls & Sensor Delivery] AUTO/HOUR/DAY/WE
   assert.ok(received && received.active === true);
   assert.ok(Math.abs(received.tiltX) > 0.05 || Math.abs(received.tiltY) > 0.05);
   sc.destroy();
+});
+
+test("V7-14. [Breach Tool Endgame Economy & Consent Auto-Close] UNREGISTERED ACCESS MODULE balance, save persistence, secret ending wiring & consent auto-close", async () => {
+  const {
+    GRID_SIZE, MEM_TILES_OFFSET, TILE, UPGRADE_INFO, UNREGISTERED_ACCESS_UPGRADE, DEFAULT_SEED
+  } = await import("../archive-probe/src/constants.js");
+  const { serializeWasmState, validateSavePayload } = await import("../archive-probe/src/storage.js");
+
+  // 1. Verify exact WASM map economy & balance
+  const wasmBytes = fs.readFileSync(path.join(REPO_ROOT, "archive-probe/src/archive_core.wasm"));
+  const { instance } = await WebAssembly.instantiate(wasmBytes);
+  instance.exports.init_world(DEFAULT_SEED);
+  const tiles = new Uint8Array(instance.exports.memory.buffer, MEM_TILES_OFFSET, GRID_SIZE);
+
+  let totalObtainable = 0;
+  for (let i = 0; i < GRID_SIZE; i++) {
+    if (tiles[i] === TILE.DATA_SHARD) totalObtainable += 10;
+    else if (tiles[i] === TILE.CIPHER_NODE) totalObtainable += 25;
+    else if (tiles[i] === TILE.CORE_FRAGMENT) totalObtainable += 60;
+  }
+  const coreCost = Object.values(UPGRADE_INFO).reduce((sum, u) => sum + u.costs.reduce((a, b) => a + b, 0), 0);
+  const totalWithSecret = coreCost + UNREGISTERED_ACCESS_UPGRADE.cost;
+
+  assert.equal(totalObtainable, 4820);
+  assert.equal(coreCost, 3220);
+  assert.equal(UNREGISTERED_ACCESS_UPGRADE.cost, 900);
+  assert.equal(totalWithSecret, 4120);
+
+  // Representative runs:
+  // A) Thorough skilled player (92% map = 4,435, 3 red tiles + 2 power depletions losing 220 -> 4,215 >= 4,120) -> AFFORDABLE
+  assert.ok(4435 - 220 >= totalWithSecret);
+  // B) Rushed player (75% map = 3,615, 2 depletions losing 200 -> 3,415 < 4,120) -> NOT AFFORDABLE
+  assert.ok(3615 - 200 < totalWithSecret);
+  // C) Careless player (95% map = 4,580, 5 late depletions losing 750 -> 3,830 < 4,120) -> NOT AFFORDABLE
+  assert.ok(4580 - 750 < totalWithSecret);
+
+  // 2. Save round-trip preserves unregisteredAccess flag and defaults legacy saves to false
+  const saved = serializeWasmState(instance.exports.memory, { unregisteredAccess: true });
+  const validated = validateSavePayload(saved);
+  assert.equal(validated.unregisteredAccess, true);
+  delete saved.unregisteredAccess;
+  assert.equal(validateSavePayload(saved).unregisteredAccess, false);
+
+  // 3. Static contract: archive-probe loads canonical crt-gateway-v7.js, gates upgrade on hasAllCoreUpgrades(),
+  //    routes secret ending to ../records/observation-ledger/#breach-enter, and NEVER loads analytics.js
+  const probeHtml = fs.readFileSync(path.join(REPO_ROOT, "archive-probe/index.html"), "utf8");
+  const probeMain = fs.readFileSync(path.join(REPO_ROOT, "archive-probe/src/main.js"), "utf8");
+  assert.match(probeHtml, /\.\.\/hub\/crt-gateway-v7\.js/);
+  assert.doesNotMatch(probeHtml, /analytics\.js|observation\.js/);
+  assert.match(probeMain, /if \(this\.hasAllCoreUpgrades\(\) && this\.unregisteredAccess\)/);
+  assert.match(probeMain, /\.\.\/records\/observation-ledger\/#breach-enter/);
+
+  // 4. Consent panel auto-closes after Accept or Decline
+  const obsSrc = fs.readFileSync(path.join(REPO_ROOT, "hub/observation.js"), "utf8");
+  assert.match(obsSrc, /autoCloseTimer\s*=\s*window\.setTimeout\(/);
 });

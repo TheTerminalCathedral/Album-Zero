@@ -94,13 +94,7 @@
     return "desktop";
   }
 
-  var TIMELINE_RESOLUTIONS = [
-    { id: "res-auto",   resolution: "auto",   lines: ["AUTO"],  ariaLabel: "Automatic timeline resolution" },
-    { id: "res-hours",  resolution: "hours",  lines: ["HOUR"],  ariaLabel: "Hourly timeline resolution" },
-    { id: "res-days",   resolution: "days",   lines: ["DAY"],   ariaLabel: "Daily timeline resolution" },
-    { id: "res-weeks",  resolution: "weeks",  lines: ["WEEK"],  ariaLabel: "Weekly timeline resolution" },
-    { id: "res-months", resolution: "months", lines: ["MONTH"], ariaLabel: "Monthly timeline resolution" }
-  ];
+  var TIMELINE_RESOLUTION_ORDER = ["auto", "hours", "days", "weeks", "months"];
 
   function buildPhysicalLayout(viewIndex, geometryMode, cssWidth, cssHeight, activeResolution) {
     var view = CHANNEL_VIEWS[viewIndex] || CHANNEL_VIEWS[0];
@@ -111,10 +105,8 @@
     var isHistoryView = (viewIndex === 6);
 
     // Mathematically circular 1:1 Cathedral radial astrolabe across ALL viewports (desktop, portrait, landscape)!
-    // Zero oval distortion, zero downgrade to flat rectangular buttons on smartphones!
-    var coreCy = isHistoryView ? 0.468 : 0.5;
+    var coreCy = 0.5;
     var coreR = isCompactTouch ? 0.232 : 0.236;
-    if (isHistoryView) coreR = isCompactTouch ? 0.222 : 0.226;
 
     if (ctrls.length === 8) {
       // 8-sector Cathedral ring with 2 intentionally unassembled fictional sectors
@@ -134,8 +126,8 @@
       }
     } else {
       // Approved V5 spacious 4-arc radial layout preserved on both desktop and mobile
-      var rMin4 = isHistoryView ? 0.254 : (isCompactTouch ? 0.258 : 0.264);
-      var rMax4 = isHistoryView ? 0.408 : (isCompactTouch ? 0.438 : 0.424);
+      var rMin4 = isCompactTouch ? 0.258 : 0.264;
+      var rMax4 = isCompactTouch ? 0.438 : 0.424;
       var slots = [
         { rMin: rMin4, rMax: rMax4, aStartDeg: -158, aEndDeg: -96 },
         { rMin: rMin4, rMax: rMax4, aStartDeg: -84, aEndDeg: -22 },
@@ -153,36 +145,62 @@
       }
     }
 
-    // Channel 07 (Activity Over Time): 5 integrated mechanical Digital Matter resolution tabs (AUTO/HOUR/DAY/WEEK/MONTH)
+    // Channel 07 (Activity Over Time): 2 mechanical radial arc controls in the unused left & right equatorial spaces!
+    // Left radial control = previous time resolution; Right radial control = next time resolution.
+    // Zero external buttons outside the circular instrument.
     if (isHistoryView) {
       var curRes = activeResolution || "auto";
-      var padX = 0.06;
-      var gapX = 0.016;
-      var tabW = (1 - padX * 2 - gapX * 4) / 5;
-      var tabH = isCompactTouch ? 0.068 : 0.060;
-      var tabY = 0.916;
-      for (var t = 0; t < TIMELINE_RESOLUTIONS.length; t++) {
-        var tr = TIMELINE_RESOLUTIONS[t];
-        var tx = padX + t * (tabW + gapX);
-        var isActive = tr.resolution === curRes;
-        placed.push({
-          id: tr.id,
-          lines: tr.lines,
-          ariaLabel: tr.ariaLabel + (isActive ? " (selected)" : ""),
-          action: "resolution",
-          resolution: tr.resolution,
-          isActive: isActive,
-          isResolutionTab: true,
-          accent: isActive ? PALETTE.concordBright : PALETTE.gold,
-          shape: "rect",
-          x: tx,
-          y: tabY,
-          w: tabW,
-          h: tabH,
-          cx: tx + tabW * 0.5,
-          cy: tabY + tabH * 0.5
-        });
-      }
+      var curIdx = TIMELINE_RESOLUTION_ORDER.indexOf(curRes);
+      if (curIdx < 0) curIdx = 0;
+      var prevRes = TIMELINE_RESOLUTION_ORDER[(curIdx - 1 + TIMELINE_RESOLUTION_ORDER.length) % TIMELINE_RESOLUTION_ORDER.length];
+      var nextRes = TIMELINE_RESOLUTION_ORDER[(curIdx + 1) % TIMELINE_RESOLUTION_ORDER.length];
+      var eqRMin = isCompactTouch ? 0.258 : 0.264;
+      var eqRMax = isCompactTouch ? 0.438 : 0.424;
+      var eqRMid = (eqRMin + eqRMax) * 0.5;
+
+      // Left equatorial radial sector (164 deg .. 196 deg)
+      var leftMidRad = 180 * DEG;
+      placed.push({
+        id: "res-prev",
+        lines: ["< PREV", "SCALE"],
+        ariaLabel: "Previous time resolution (" + prevRes + ")",
+        action: "resolution_step",
+        step: -1,
+        targetResolution: prevRes,
+        isResolutionControl: true,
+        accent: PALETTE.concordBright,
+        shape: "arc",
+        coreCx: 0.5,
+        coreCy: coreCy,
+        rMin: eqRMin,
+        rMax: eqRMax,
+        aStartDeg: 164,
+        aEndDeg: 196,
+        cx: 0.5 + Math.cos(leftMidRad) * eqRMid,
+        cy: coreCy + Math.sin(leftMidRad) * eqRMid
+      });
+
+      // Right equatorial radial sector (-16 deg .. +16 deg)
+      var rightMidRad = 0;
+      placed.push({
+        id: "res-next",
+        lines: ["NEXT >", "SCALE"],
+        ariaLabel: "Next time resolution (" + nextRes + ")",
+        action: "resolution_step",
+        step: 1,
+        targetResolution: nextRes,
+        isResolutionControl: true,
+        accent: PALETTE.concordBright,
+        shape: "arc",
+        coreCx: 0.5,
+        coreCy: coreCy,
+        rMin: eqRMin,
+        rMax: eqRMax,
+        aStartDeg: -16,
+        aEndDeg: 16,
+        cx: 0.5 + Math.cos(rightMidRad) * eqRMid,
+        cy: coreCy + Math.sin(rightMidRad) * eqRMid
+      });
     }
 
     return { mode: mode, view: view, aspectRatio: 1.0, core: { cx: 0.5, cy: coreCy, r: coreR }, controls: placed };
@@ -235,6 +253,7 @@
   root.DigitalMatterLedgerGeoV7 = {
     PALETTE: PALETTE,
     CHANNEL_VIEWS: CHANNEL_VIEWS,
+    TIMELINE_RESOLUTION_ORDER: TIMELINE_RESOLUTION_ORDER,
     selectGeometryMode: selectGeometryMode,
     buildPhysicalLayout: buildPhysicalLayout,
     hitTestLayout: hitTestLayout,

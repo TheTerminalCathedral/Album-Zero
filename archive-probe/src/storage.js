@@ -50,6 +50,7 @@ export function serializeWasmState(memory, meta = {}) {
     savedAt: new Date().toISOString(),
     playTimeSec: Math.max(0, Math.floor(Number(meta.playTimeSec) || 0)),
     completedAt: meta.completedAt || null,
+    unregisteredAccess: Boolean(meta.unregisteredAccess),
     milestones: {
       l1: Boolean(meta.milestones?.l1),
       l2: Boolean(meta.milestones?.l2),
@@ -115,6 +116,7 @@ export function validateSavePayload(raw) {
     savedAt: typeof raw.savedAt === "string" ? raw.savedAt : null,
     playTimeSec: Math.max(0, Math.floor(Number(raw.playTimeSec) || 0)),
     completedAt: typeof raw.completedAt === "string" ? raw.completedAt : null,
+    unregisteredAccess: Boolean(raw.unregisteredAccess),
     milestones: {
       l1: Boolean(rawMilestones.l1),
       l2: Boolean(rawMilestones.l2),

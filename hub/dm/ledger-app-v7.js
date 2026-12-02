@@ -43,7 +43,8 @@
     window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches
   );
 
-  var enteredViaCrt = window.location.hash === "#crt-enter";
+  var enteredViaCrt = window.location.hash === "#crt-enter" || window.location.hash === "#breach-enter";
+  var enteredFromBreachGame = window.location.hash === "#breach-enter";
   var currentView = 0; // 01 WEBSITE ACTIVITY
   var currentTimelineResolution = "auto";
   var currentLayout = null;
@@ -192,6 +193,10 @@
     if (!ctrl || isExiting) return;
     if (ctrl.action === "channel" && typeof ctrl.targetView === "number") {
       bakeAndRender(ctrl.targetView, true, ox != null ? ox : 0.5, oy != null ? oy : 0.5);
+    } else if (ctrl.action === "resolution_step" && ctrl.targetResolution) {
+      currentTimelineResolution = ctrl.targetResolution;
+      bakeAndRender(currentView, false, 0.5, 0.5, { quietInPlace: true });
+      announce("Timeline resolution set to " + ctrl.targetResolution + ".");
     } else if (ctrl.action === "resolution" && ctrl.resolution) {
       if (currentTimelineResolution !== ctrl.resolution) {
         currentTimelineResolution = ctrl.resolution;
@@ -206,6 +211,11 @@
   }
 
   function navigateBackOrHome() {
+    // Secret game ending (#breach-enter) MUST return to the main website, NOT back into the game!
+    if (enteredFromBreachGame) {
+      window.location.assign("../../");
+      return;
+    }
     if (enteredViaCrt && window.history.length > 1) {
       window.history.back();
       window.setTimeout(function () {

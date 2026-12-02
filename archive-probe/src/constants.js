@@ -163,6 +163,18 @@ export const UPGRADE_INFO = {
   },
 };
 
+// Secret endgame upgrade: unlocks ONLY after all 4 core modules reach LV 4 (3,220 SIGS spent).
+// Total map SIGS (DEFAULT_SEED) = 4,820 SIGS -> 1,600 SIGS max surplus.
+// Priced at 900 SIGS (4,120 SIGS total = 85.5% of map), leaving 700 SIGS slack for thorough
+// exploration with ~3 red-tile encounters and ~2 power-depletion extractions (~160-280 SIGS loss).
+export const UNREGISTERED_ACCESS_UPGRADE = {
+  id: "unregistered_access",
+  name: "UNREGISTERED ACCESS MODULE",
+  cost: 900,
+  description: "Experimental local routing layer. Unverified standing.",
+  compiledDescription: "COMPILED | Unverified local route armed",
+};
+
 export const LAYERS = [
   { id: 0, name: "LOCAL NODE", minY: 0, maxY: 0 },
   { id: 1, name: "L1 // PERIMETER CACHE", minY: 1, maxY: 14 },

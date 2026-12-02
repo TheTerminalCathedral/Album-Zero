@@ -159,7 +159,17 @@
     root.classList.add("observation-open");
   }
 
+  var autoCloseTimer = null;
+
+  function clearAutoClose() {
+    if (autoCloseTimer !== null) {
+      window.clearTimeout(autoCloseTimer);
+      autoCloseTimer = null;
+    }
+  }
+
   function show(reopened) {
+    clearAutoClose();
     setNoteOpen(false);
     request.hidden = false;
     response.hidden = true;
@@ -170,6 +180,7 @@
   }
 
   function hide() {
+    clearAutoClose();
     var hadFocus = panel.contains(document.activeElement);
     setNoteOpen(false);
     panel.hidden = true;
@@ -180,6 +191,7 @@
   }
 
   function choose(yes) {
+    clearAutoClose();
     var remembered = analytics.setConsent(yes);
     var lines = RESPONSES[yes ? "yes" : "no"].slice();
     if (!remembered) {
@@ -202,6 +214,12 @@
         live.textContent = lines.join(" ");
       }, 60);
     }
+    // Automatically close consent panel after Accept or Decline (reopenable anytime via OBSERVATION PREFERENCES)
+    var reduced = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    autoCloseTimer = window.setTimeout(function () {
+      autoCloseTimer = null;
+      hide();
+    }, reduced ? 120 : 1200);
   }
 
   choices.forEach(function (b) {

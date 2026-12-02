@@ -5,12 +5,15 @@
 import {
   DEFAULT_SEED,
   GRID_W,
+  MEM_STATE_OFFSET,
   MEM_TILES_OFFSET,
+  STATE_COUNT,
   STATE,
   DIR,
   EVENT,
   UPGRADE,
   UPGRADE_INFO,
+  UNREGISTERED_ACCESS_UPGRADE,
   getLayerForY,
 } from "./constants.js";
 import { ARCHIVE_CORE_WASM_B64 } from "./archive_core_b64.js";
@@ -75,8 +78,10 @@ class BreachToolApp {
     this.activeModal = null;
     this.playTimeSec = 0;
     this.completedAt = null;
+    this.unregisteredAccess = false;
     this.milestones = { ...DEFAULT_MILESTONES };
     this.endingShownForRun = false;
+    this.unregisteredAccess = false;
     this.crashTriggeredForRun = false;
     this.hasExistingSave = false;
     this.justEjected = false;
@@ -380,6 +385,7 @@ class BreachToolApp {
       restoreWasmState(this.memory, loaded.data);
       this.playTimeSec = loaded.data.playTimeSec || 0;
       this.completedAt = loaded.data.completedAt || null;
+      this.unregisteredAccess = Boolean(loaded.data.unregisteredAccess);
       this.milestones = { ...DEFAULT_MILESTONES, ...(loaded.data.milestones || {}) };
       this.endingShownForRun = this.wasm.get_state(STATE.COMPLETED) === 1;
       this.hasExistingSave = true;
@@ -404,6 +410,7 @@ class BreachToolApp {
     saveGame(this.memory, {
       playTimeSec: this.playTimeSec,
       completedAt: this.completedAt,
+      unregisteredAccess: this.unregisteredAccess,
       milestones: this.milestones,
     });
   }
@@ -416,8 +423,10 @@ class BreachToolApp {
     this.wasm.init_world(DEFAULT_SEED);
     this.playTimeSec = 0;
     this.completedAt = null;
+    this.unregisteredAccess = false;
     this.milestones = { ...DEFAULT_MILESTONES };
     this.endingShownForRun = false;
+    this.unregisteredAccess = false;
     this.crashTriggeredForRun = false;
     this.hasExistingSave = false;
     this.justEjected = false;
@@ -1021,19 +1030,56 @@ class BreachToolApp {
     this.wasm.init_world(DEFAULT_SEED);
     this.playTimeSec = 0;
     this.completedAt = null;
+    this.unregisteredAccess = false;
     this.milestones = { ...DEFAULT_MILESTONES };
     this.endingShownForRun = false;
+    this.unregisteredAccess = false;
     this.crashTriggeredForRun = false;
     this.hasExistingSave = false;
     this.justEjected = false;
     this._showMainMenu({ fromCrash: true });
   }
 
+  hasAllCoreUpgrades() {
+    if (!this.wasmReady) return false;
+    return (
+      this.wasm.get_state(STATE.DRILL_LV) >= UPGRADE_INFO[UPGRADE.DRILL].maxLevel &&
+      this.wasm.get_state(STATE.BATTERY_LV) >= UPGRADE_INFO[UPGRADE.BATTERY].maxLevel &&
+      this.wasm.get_state(STATE.SCANNER_LV) >= UPGRADE_INFO[UPGRADE.SCANNER].maxLevel &&
+      this.wasm.get_state(STATE.CARGO_LV) >= UPGRADE_INFO[UPGRADE.CARGO].maxLevel
+    );
+  }
+
+  buyUnregisteredAccessModule() {
+    if (!this.wasmReady || this.crashTriggeredForRun) return false;
+    const docked = this.wasm.get_state(STATE.PY) === 0;
+    const banked = this.wasm.get_state(STATE.BANKED);
+    if (!docked || !this.hasAllCoreUpgrades() || this.unregisteredAccess || banked < UNREGISTERED_ACCESS_UPGRADE.cost) {
+      this.audio.playBlocked();
+      return false;
+    }
+    const stateView = new Int32Array(this.memory.buffer, MEM_STATE_OFFSET, STATE_COUNT);
+    stateView[STATE.BANKED] = banked - UNREGISTERED_ACCESS_UPGRADE.cost;
+    this.unregisteredAccess = true;
+    this.audio.playUpgrade();
+    this._setLog(`[MODULE COMPILER] ${UNREGISTERED_ACCESS_UPGRADE.name} COMPILED — ${UNREGISTERED_ACCESS_UPGRADE.compiledDescription}.`);
+    this._save();
+    this._syncUI();
+    return true;
+  }
+
   // =========================================================================
-  // FINAL GATEWAY — THE IMPOSSIBLE LOGIN & FORCED SESSION TERMINATION
+  // FINAL GATEWAY — THE IMPOSSIBLE LOGIN (OR SECRET UNREGISTERED ROUTE)
   // =========================================================================
   _triggerImpossibleLoginEnding() {
     this.endingShownForRun = true;
+
+    // Secret alternative ending: ALL 4 core modules maxed + UNREGISTERED ACCESS MODULE compiled!
+    if (this.hasAllCoreUpgrades() && this.unregisteredAccess) {
+      this._triggerUnregisteredLedgerEnding();
+      return;
+    }
+
     this._openModal("modal-ending");
     this.el.endingTranscript.innerHTML = "";
     this.el.endingActions.hidden = true;
@@ -1060,6 +1106,29 @@ class BreachToolApp {
       }, i * 380);
       this.endingTimers.push(tid);
     });
+  }
+
+  _triggerUnregisteredLedgerEnding() {
+    this._dismissRegistrarBanner();
+    this._closeAllModals();
+    this.paused = true;
+    this.heldDir = null;
+    // Preserve clean completion state at Row 0 before launching canonical Public Observation Ledger
+    this.wasm.return_to_surface();
+    this._save();
+    this._setLog("[GATEWAY] UNREGISTERED ROUTE ACCEPTED — HANDING OFF TO DAJ_INTERFACE_LOADER.");
+
+    const dest = "../records/observation-ledger/#breach-enter";
+    if (window.CathedralCrtGatewayV7 && typeof window.CathedralCrtGatewayV7.createWebsiteCrtGateway === "function") {
+      const gw = window.CathedralCrtGatewayV7.createWebsiteCrtGateway({
+        reducedMotion: Boolean(this.settings && this.settings.reducedMotion),
+      });
+      gw.triggerCrtTransitionTo(dest, this.el.appShell || document.body, (targetUrl) => {
+        window.location.assign(targetUrl);
+      });
+    } else {
+      window.location.assign(dest);
+    }
   }
 
   _renderFullEndingTranscript() {
@@ -1176,6 +1245,35 @@ class BreachToolApp {
         btn.addEventListener("click", () => this.buyUpgrade(uid));
         card.appendChild(btn);
         container.appendChild(card);
+      }
+
+      // Secret endgame upgrade: appears ONLY after every existing upgrade is maxed to LV 4!
+      if (this.hasAllCoreUpgrades()) {
+        const compiled = Boolean(this.unregisteredAccess);
+        const cost = UNREGISTERED_ACCESS_UPGRADE.cost;
+        const canBuySecret = docked && !compiled && banked >= cost;
+
+        const sCard = document.createElement("div");
+        sCard.className = `upgrade-card${canBuySecret ? " affordable" : ""}`;
+        sCard.innerHTML = `
+          <div class="upgrade-top">
+            <span>${UNREGISTERED_ACCESS_UPGRADE.name}</span>
+            <span>${compiled ? "ARMED" : "UNVERIFIED"}</span>
+          </div>
+          <div class="upgrade-desc">${compiled ? UNREGISTERED_ACCESS_UPGRADE.compiledDescription : UNREGISTERED_ACCESS_UPGRADE.description}</div>
+        `;
+        const sBtn = document.createElement("button");
+        sBtn.type = "button";
+        sBtn.className = "btn-buy";
+        sBtn.disabled = !canBuySecret;
+        sBtn.textContent = compiled
+          ? "COMPILED"
+          : !docked
+          ? `LOCAL NODE REQ (${cost} SIGS)`
+          : `COMPILE MODULE — ${cost} SIGS`;
+        sBtn.addEventListener("click", () => this.buyUnregisteredAccessModule());
+        sCard.appendChild(sBtn);
+        container.appendChild(sCard);
       }
     };
 

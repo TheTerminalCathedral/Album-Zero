@@ -355,18 +355,25 @@
           detailLines.push("NO CLICKS RECORDED YET");
         }
       } else if (viewIndex === 6) {
+        var reqRes = timelineResolution || "auto";
+        var reqLabel = reqRes === "auto" ? "AUTO"
+          : reqRes === "hours" ? "HOURLY"
+          : reqRes === "days" ? "DAILY"
+          : reqRes === "weeks" ? "WEEKLY"
+          : "MONTHLY";
         timeline = Ledger && typeof Ledger.selectActivityTimeline === "function"
-          ? Ledger.selectActivityTimeline(summary, status && status.timeBuckets, timelineResolution || "auto")
+          ? Ledger.selectActivityTimeline(summary, status && status.timeBuckets, reqRes)
           : null;
         if (timeline && timeline.points && timeline.points.length > 0) {
-          contextLine = timeline.subtitle;
+          contextLine = reqLabel + " · " + timeline.subtitle;
           var latestPt = timeline.points[timeline.points.length - 1];
           detailLines.push("LATEST (" + latestPt.shortLabel + "): " + latestPt.value);
         } else if (timeline && timeline.unavailable) {
-          contextLine = timeline.heading;
+          contextLine = "SCALE: " + reqLabel;
           detailLines.push(timeline.subtitle);
-          detailLines.push("SELECT ANOTHER SCALE");
+          detailLines.push("USE < / > TO SWITCH");
         } else {
+          contextLine = "SCALE: " + reqLabel;
           detailLines.push("NO ACTIVITY RECORDED YET");
         }
       } else if (viewIndex === 0 && summary.overview) {
@@ -431,14 +438,13 @@
     var coreR = layout.core.r * w;
 
     // 1. Vertical Concord Blue-White architectural light spine (Approved V5 signature)
-    var spineBottom = viewIndex === 6 ? h * 0.896 : h * 0.964;
-    pxRect(ctx, coreCx - fine, h * 0.018, fine * 2, spineBottom - h * 0.018, "rgba(131, 184, 215, 0.35)");
+    pxRect(ctx, coreCx - fine, h * 0.018, fine * 2, h * 0.964, "rgba(131, 184, 215, 0.35)");
     pxRect(ctx, coreCx - fine, h * 0.018, fine * 2, Math.max(20, coreCy - coreR - h * 0.02), P.concord);
     pxRect(ctx, coreCx, h * 0.018, fine, Math.max(20, coreCy - coreR - h * 0.02), P.concordBright);
 
     // 2. Monumental Cathedral frame + 48-tick vernier + 8 riveted buttresses + 2 omitted fictional sectors (ALL viewports!)
-    var rOuter = w * (viewIndex === 6 ? 0.432 : 0.456);
-    var rVernier = rOuter - 16 * sc;
+    var rOuter = w * 0.456;
+    var rVernier = w * 0.436;
     drawPixelArc(ctx, coreCx, coreCy, rOuter, 0, Math.PI * 2, med, viewIndex === 4 ? P.ember : P.gold, 0);
     drawPixelArc(ctx, coreCx, coreCy, rOuter - 6 * sc, 0, Math.PI * 2, fine, P.steelLight, 0);
     drawPixelArc(ctx, coreCx, coreCy, rVernier, 0, Math.PI * 2, fine, P.goldDim, 8);
@@ -455,8 +461,11 @@
       pxRect(ctx, bx - fine * 0.5, by - fine * 0.5, fine, fine, P.black);
     }
     // Subtle dashed indicators for the 2 intentionally unassembled fictional sectors (left & right equator)
-    drawPixelArc(ctx, coreCx, coreCy, w * 0.345, -18 * DEG, 18 * DEG, fine, P.goldDim, 10);
-    drawPixelArc(ctx, coreCx, coreCy, w * 0.345, 162 * DEG, 198 * DEG, fine, P.goldDim, 10);
+    // On Channel 07, those two equatorial spaces host the mechanical < PREV / NEXT > timeline resolution controls!
+    if (viewIndex !== 6) {
+      drawPixelArc(ctx, coreCx, coreCy, w * 0.345, -18 * DEG, 18 * DEG, fine, P.goldDim, 10);
+      drawPixelArc(ctx, coreCx, coreCy, w * 0.345, 162 * DEG, 198 * DEG, fine, P.goldDim, 10);
+    }
 
     // 3. Real Published Weekly Histogram Bars on outer core ring of 07 Activity Over Time
     if (viewIndex === 6 && summary && summary.weeklyTrend && summary.weeklyTrend.length > 0) {
