@@ -16,10 +16,11 @@
    * - Emits at most ONE broad discovery-source observation (hostname category only) in
    *   conjunction with the first qualifying consented interest action in this page context,
    *   never on page load or immediately upon consent, and never linked to the interest event.
-   * - Uses versioned consent storage key `tc_observation_v3` ("granted" | "denied") for
-   *   public-ledger publication. Migration policy: legacy `tc_observation` (Stages 3C-3E) and
-   *   `tc_observation_v2` (private-dashboard draft) values are NEVER treated as consent for v3.
-   *   Visitors must explicitly consent to public aggregate publication before any metric is sent.
+   * - Uses unified versioned consent storage key `tc_observation_v4` ("granted" | "denied") for
+   *   website interactions, ongoing gameplay statistics, and live public aggregates.
+   *   Migration policy: legacy `tc_observation`, `tc_observation_v2`, `tc_observation_v3`,
+   *   and `tc_breach_stats_consent_v1/v2` values are NEVER treated as consent for v4.
+   *   Visitors must explicitly consent to the expanded unified scope before any metric is sent.
    * - Retains no production in-memory event history buffer and exposes no event log accessor.
    * - Never calls localStorage.clear() and never touches game save or settings keys.
    *
@@ -28,7 +29,7 @@
    */
   var AGGREGATE_COLLECTOR_URL = "https://script.google.com/macros/s/AKfycbwTQY_2uICo5QALZULcZ9jIwcwi02-HXpV9VDSsIVtmbiHaJRhS4Q5_B5igbRmrNTyGLQ/exec";
   var SCHEMA_VERSION = 2;
-  var CONSENT_KEY = "tc_observation_v3";
+  var CONSENT_KEY = "tc_observation_v4";
 
   var runtimeConfig = window.TERMINAL_CATHEDRAL_ANALYTICS_CONFIG || {};
   var config = {

@@ -18,7 +18,7 @@ window.CATHEDRAL_OBSERVATION = {
             '<p>Your decision will not affect your access.</p>' +
             '<p>Awaiting HUMAN authorization.</p>' +
           '</div>' +
-          '<p class="observation-public-notice">Factual notice: if you choose YES, exact anonymous interaction counts are published publicly in the Public Observation Ledger (live within ~10 seconds and archived weekly on GitHub; counts clicks, not people; no private dashboard, no visitor IDs).</p>' +
+          '<p class="observation-public-notice">Factual notice: if you choose YES, one shared decision covers anonymous website interaction counts and ongoing gameplay statistics (including Cathedral Breach and future experiences within this scope). Exact live aggregate totals (including low-volume activity) are published publicly in the Public Observation Ledger within ~10 to 30 seconds and completed weeks archive on GitHub. Counts actions and runs, not people; no private dashboard, no visitor IDs.</p>' +
           '<div class="observation-text observation-response" id="observation-response" hidden></div>' +
         '</div>' +
         '<article class="obs-record">' +
@@ -32,9 +32,9 @@ window.CATHEDRAL_OBSERVATION = {
           '<div class="rec-body" id="observation-note" role="region" aria-labelledby="observation-note-toggle" hidden>' +
             '<div class="rec-body-inner">' +
               '<p>Hi. I\'m Dan. I built this site because I like making things, and I\'m curious about which parts people find interesting.</p>' +
-              '<p>With your permission, I\'d like to count intentional clicks on selected projects, articles, audio and links, plus a broad discovery category like search or GitHub when you interact.</p>' +
-              '<p>There is no private analytics dashboard here. Weekly aggregate totals are published openly in the Public Observation Ledger on GitHub so you can see the exact same numbers I see.</p>' +
-              '<p>Nothing is counted just for loading a page, and I don\'t use visitor IDs, Google Analytics, advertising trackers or time-on-site tracking. A small Google Apps Script temporarily buffers counts before weekly publication to GitHub.</p>' +
+              '<p>With your permission, one choice covers intentional clicks on projects, articles, audio and links, a broad discovery category like search or GitHub, and ongoing anonymous gameplay counts in Cathedral Breach and future experiences.</p>' +
+              '<p>There is no private analytics dashboard here. Exact live aggregate totals (even at low volume) appear openly in the Public Observation Ledger so you can see the exact same numbers I see, and completed weeks are archived on GitHub.</p>' +
+              '<p>Nothing is counted just for loading a page, and I don\'t use visitor IDs, Google Analytics, advertising trackers or movement logs. You can change or withdraw your choice anytime in Observation Preferences or game Settings without touching your game saves.</p>' +
               '<p>You\'re completely welcome to say no. Everything still works, including reading the Public Observation Ledger.</p>' +
               '<p>Dan</p>' +
             '</div>' +
