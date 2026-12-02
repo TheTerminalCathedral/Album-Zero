@@ -226,9 +226,12 @@ test("V7-4. Strict sensor lifecycle detachment & adaptive 8-channel Ledger geome
 
   // Adaptive geometry covers all 8 canonical channels + Channel Index
   assert.equal(G.CHANNEL_VIEWS.length, 9);
+  assert.equal(G.CHANNEL_VIEWS[0].id, "history");
+  assert.equal(G.CHANNEL_VIEWS[0].code, "01");
+  assert.equal(G.CHANNEL_VIEWS[0].title, "ACTIVITY OVER TIME");
   const deskCore = G.buildPhysicalLayout(0, "desktop", 960, 960);
   assert.equal(deskCore.mode, "desktop");
-  assert.equal(deskCore.controls.length, 4);
+  assert.equal(deskCore.controls.length, 6, "01 Activity Over Time has 4 primary arcs + 2 equatorial radial scale controls");
   // Decorative center click must NOT hit any navigation control
   assert.equal(G.hitTestLayout(deskCore, 0.5, 0.5), null);
   // Clicking directly on control 0 center MUST hit control 0
@@ -539,7 +542,7 @@ test("V7-6. [Integrated Runtime] Actual ledger-app-v7.js loads synthetic data, b
     assert.ok(baked.width >= 512 && baked.activeCount > 0);
     assert.equal(baked.info.code, expectedCodes[v]);
     assert.ok(baked.info.detailLines.length > 0, `Channel ${expectedCodes[v]} must have baked detail lines`);
-    if (v >= 1 && v <= 5 && baked.info.detailLines[0] !== "NO CLICKS RECORDED YET") {
+    if (v >= 2 && v <= 6 && baked.info.detailLines[0] !== "NO CLICKS RECORDED YET") {
       assert.ok(baked.info.bars && baked.info.bars.length > 0, `Topic ${expectedCodes[v]} must bake proportional distribution bars`);
     }
   }
@@ -613,12 +616,12 @@ test("V7-8. [Integrated Runtime] Readable text fallback renders real summary tab
   const renderedText = h.collectText(h.byId.get("v7-text-dynamic"));
   assert.match(renderedText, /PREVIEW MODE \(SYNTHETIC DATA\)/);
   assert.match(renderedText, /completed UTC weeks/);
-  assert.match(renderedText, /02 · Explore the Website/);
-  assert.match(renderedText, /03 · Projects & Records/);
-  assert.match(renderedText, /04 · Music & Interactive Experiences/);
-  assert.match(renderedText, /05 · Creator Links/);
-  assert.match(renderedText, /06 · How People Found Us/);
-  assert.match(renderedText, /07 · Activity Over Time/);
+  assert.match(renderedText, /01 · Activity Over Time/);
+  assert.match(renderedText, /03 · Explore the Website/);
+  assert.match(renderedText, /04 · Projects & Records/);
+  assert.match(renderedText, /05 · Music & Interactive Experiences/);
+  assert.match(renderedText, /06 · Creator Links/);
+  assert.match(renderedText, /07 · How People Found Us/);
   assert.doesNotMatch(renderedText, /undefined|NaN/);
 
   // Return to instrument -> text fallback hidden again
@@ -693,8 +696,9 @@ test("V7-10. [10-Point Staging E2E] Actual Code.gs + StagingTestHarness + publis
   assert.equal(h.runtime.getCurrentSummary().overview.discoveryKnownTotal, 6);
   assert.equal(h.runtime.getCurrentSummary().overview.discoverySuppressedCells, 0);
 
-  // Verify baked 01 Website Activity core shows exact count (18) AND clear STAGING TEST DATA badge
-  h.runtime.navigateToChannel(0);
+  // Verify baked 02 Website Activity core shows exact count (18) AND clear STAGING TEST DATA badge
+  h.runtime.navigateToChannel(1);
+  assert.equal(h.runtime.getLastBaked().info.code, "02");
   assert.equal(h.runtime.getLastBaked().info.primary, "18");
   assert.equal(h.runtime.getLastBaked().info.sub, "STAGING TEST DATA");
 
@@ -880,14 +884,15 @@ test("V7-12. [Final Adjustment] Adaptive Activity Over Time (Hours -> Days -> We
   await h.runtime.readyPromise;
   assert.equal(h.runtime.getStatus().state, "ready");
   assert.equal(h.runtime.getStatus().staging, true);
-  h.runtime.navigateToChannel(6); // 07 Activity Over Time
+  // 01 Activity Over Time is now the default entry channel (index 0)
+  assert.equal(h.runtime.getCurrentView(), 0);
   const baked = h.runtime.getLastBaked();
-  assert.equal(baked.info.code, "07");
+  assert.equal(baked.info.code, "01");
   assert.equal(baked.info.timeline.scale, "weeks");
   assert.equal(baked.info.timeline.points.length, 1);
 });
 
-test("V7-13. [Channel 07 Resolution Controls & Sensor Delivery] AUTO/HOUR/DAY/WEEK/MONTH tabs, honest missing data, quiet live preservation & sensor calibration", async () => {
+test("V7-13. [Channel 01 Resolution Controls & Sensor Delivery] Radial scale controls on Channel 01, honest missing data, quiet live preservation & sensor calibration", async () => {
   const h = createIntegratedRuntimeHarness({
     search: "?fixture=staging&live=/mock-live?view=live",
     width: 412,
@@ -940,25 +945,25 @@ test("V7-13. [Channel 07 Resolution Controls & Sensor Delivery] AUTO/HOUR/DAY/WE
     }
   });
   await h.runtime.readyPromise;
-  h.runtime.navigateToChannel(6); // 07 Activity Over Time
+  assert.equal(h.runtime.getCurrentView(), 0, "Default entry MUST open on new Channel 01 (Activity Over Time)");
 
   const layout = h.runtime.getCurrentLayout();
   const rectCtrls = layout.controls.filter((c) => c.shape === "rect");
-  assert.equal(rectCtrls.length, 0, "Channel 07 must have ZERO external rectangular buttons outside the circular instrument");
+  assert.equal(rectCtrls.length, 0, "Channel 01 must have ZERO external rectangular buttons outside the circular instrument");
   const resCtrls = layout.controls.filter((c) => c.action === "resolution_step");
-  assert.equal(resCtrls.length, 2, "Channel 07 must have exactly 2 radial arc timeline controls (left prev, right next)");
+  assert.equal(resCtrls.length, 2, "Channel 01 must have exactly 2 radial arc timeline controls (left prev, right next)");
   assert.equal(resCtrls[0].id, "res-prev");
   assert.equal(resCtrls[1].id, "res-next");
   assert.ok(resCtrls.every((c) => c.shape === "arc"), "Both timeline controls must be radial arcs inside the circular instrument");
 
-  // Default entry opens on Channel 01 with AUTO selected; in Channel 07 AUTO selects days (2 days available, <3 weeks)
+  // Default entry opens on Channel 01 with AUTO selected -> AUTO selects days (2 days available, <3 weeks)
   assert.equal(h.runtime.getTimelineResolution(), "auto");
   assert.equal(h.runtime.getLastBaked().info.timeline.scale, "days");
   assert.match(h.runtime.getLastBaked().info.contextLine, /^AUTO · /);
 
-  // Manual cycling via right radial control (AUTO -> HOURLY) without leaving Channel 07
+  // Manual cycling via right radial control (AUTO -> HOURLY) without leaving Channel 01
   h.runtime.setTimelineResolution("hours");
-  assert.equal(h.runtime.getCurrentView(), 6);
+  assert.equal(h.runtime.getCurrentView(), 0);
   assert.equal(h.runtime.getLastBaked().info.timeline.scale, "hours");
   assert.equal(h.runtime.getLastBaked().info.timeline.points.length, 2);
   assert.match(h.runtime.getLastBaked().info.contextLine, /^HOURLY · /);
@@ -973,10 +978,12 @@ test("V7-13. [Channel 07 Resolution Controls & Sensor Delivery] AUTO/HOUR/DAY/WE
   assert.equal(h.runtime.getLastBaked().info.timeline.scale, "weeks");
   assert.equal(h.runtime.getLastBaked().info.timeline.points.length, 2);
 
-  // Secret game ending entry (#breach-enter) opens on Channel 01 + AUTO, and Escape returns to main website (../../), NOT game!
+  // Secret game ending entry (#breach-enter) opens on Channel 01 (Activity Over Time) + AUTO, and Escape returns to main website (../../), NOT game!
   const breachH = createIntegratedRuntimeHarness({ search: "?fixture=synthetic", hash: "#breach-enter" });
   await breachH.runtime.readyPromise;
   assert.equal(breachH.runtime.getCurrentView(), 0);
+  assert.equal(breachH.runtime.getLastBaked().info.code, "01");
+  assert.equal(breachH.runtime.getLastBaked().info.title, "ACTIVITY OVER TIME");
   assert.equal(breachH.runtime.getTimelineResolution(), "auto");
   breachH.dispatchWindow("keydown", { key: "Escape" });
   assert.equal(breachH.navLog.backCount, 0, "#breach-enter must NOT navigate back into the game");
@@ -1053,4 +1060,50 @@ test("V7-14. [Breach Tool Endgame Economy & Consent Auto-Close] UNREGISTERED ACC
   // 4. Consent panel auto-closes after Accept or Decline
   const obsSrc = fs.readFileSync(path.join(REPO_ROOT, "hub/observation.js"), "utf8");
   assert.match(obsSrc, /autoCloseTimer\s*=\s*window\.setTimeout\(/);
+});
+
+test("V7-15. [Digital Matter Refinement] Magic 8-Ball core_detail transition, honest sensor state, physical tilt wake & pure-black OLED void", async () => {
+  const ctx = loadV7Modules();
+  const S = ctx.DigitalMatterSensorsV5;
+
+  // 1. Pure-black void background in BOTH WebGL2 & Canvas2D (no visible dark-blue rectangular box)
+  const glSrc = fs.readFileSync(path.join(REPO_ROOT, "hub/dm/renderer-webgl2-v5.js"), "utf8");
+  const c2dSrc = fs.readFileSync(path.join(REPO_ROOT, "hub/dm/renderer-canvas2d-v5.js"), "utf8");
+  const appSrc = fs.readFileSync(path.join(REPO_ROOT, "hub/dm/ledger-app-v7.js"), "utf8");
+  assert.match(glSrc, /vec3 bg = vec3\(0\.0,\s*0\.0,\s*0\.0\);/, "WebGL2 COMP_FS must use pure black #000000 void");
+  assert.match(c2dSrc, /BG_PIXEL = packABGR\(0,\s*0,\s*0,\s*255\);/, "Canvas2D must use pure black #000000 void");
+  assert.match(glSrc, /u_detailMode/, "WebGL2 must support Magic 8-Ball core_detail transition");
+  assert.match(glSrc, /u_sensorDetach/, "WebGL2 must physically detach & move particles on tilt/wrist motion");
+  assert.match(appSrc, /transitionStyle:\s*"core_detail"/, "Left/right resolution controls must trigger Magic 8-Ball core_detail transition");
+  assert.match(appSrc, /!caps\.requiresExplicitPermission/, "Android auto-listen must check requiresExplicitPermission");
+
+  // 2. Honest sensor state: stays LISTENING until real numeric sensor event arrives -> only then ACTIVE (MOTION: ON)
+  let stateLog = [];
+  const fakeWin = {
+    isSecureContext: true,
+    DeviceOrientationEvent: function () {},
+    DeviceMotionEvent: function () {},
+    addEventListener() {},
+    removeEventListener() {}
+  };
+  const sc = S.createSensorController({
+    windowObj: fakeWin,
+    onStateChange: (st) => stateLog.push(st)
+  });
+  await sc.requestAndEnable();
+  assert.equal(sc.getState(), "LISTENING", "Must NOT claim ACTIVE (MOTION: ON) before any real sensor reading arrives");
+  assert.equal(sc.hasReceivedData(), false);
+
+  sc.injectSyntheticSample({ gamma: 2, beta: 42 });
+  assert.equal(sc.getState(), "ACTIVE", "Must promote to ACTIVE only once real numeric sensor data arrives");
+  assert.equal(sc.hasReceivedData(), true);
+  assert.ok(stateLog.includes("LISTENING") && stateLog.includes("ACTIVE"));
+  sc.destroy();
+
+  // 3. Physical tilt wake on settled Canvas2D renderer (cumulative displacement from settled posture wakes & moves particles)
+  const h = createIntegratedRuntimeHarness({ search: "?fixture=synthetic", width: 412, height: 915 });
+  await h.runtime.readyPromise;
+  // Verify mobile viewport utilization (full-bleed 412px square)
+  assert.equal(h.byId.get("v7-canvas-host").style.width, "412px");
+  assert.equal(h.byId.get("v7-canvas-host").style.height, "412px");
 });

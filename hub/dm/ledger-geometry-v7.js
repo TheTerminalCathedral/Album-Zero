@@ -28,58 +28,58 @@
     emberBright: "#F5B36E"
   };
 
-  // Canonical 8 Ledger channels (exact approved human-readable titles) + auxiliary All Topics view
+  // Canonical 8 Ledger channels (01 Activity Over Time promoted to default entry) + auxiliary All Topics view
   var CHANNEL_VIEWS = [
-    { id: "core", index: 0, code: "01", title: "WEBSITE ACTIVITY", shortTitle: "ACTIVITY", accent: PALETTE.concordBright },
-    { id: "sections", index: 1, code: "02", title: "EXPLORE THE WEBSITE", shortTitle: "EXPLORE", accent: PALETTE.goldBright },
-    { id: "projects", index: 2, code: "03", title: "PROJECTS & RECORDS", shortTitle: "PROJECTS", accent: PALETTE.goldBright },
-    { id: "content", index: 3, code: "04", title: "MUSIC & EXPERIENCES", shortTitle: "MUSIC", fullTitle: "Music & Interactive Experiences", accent: PALETTE.concordBright },
-    { id: "creator", index: 4, code: "05", title: "CREATOR LINKS", shortTitle: "CREATOR", accent: PALETTE.emberBright },
-    { id: "discovery", index: 5, code: "06", title: "HOW PEOPLE FOUND US", shortTitle: "FOUND US", accent: PALETTE.concordBright },
-    { id: "history", index: 6, code: "07", title: "ACTIVITY OVER TIME", shortTitle: "TIMELINE", accent: PALETTE.emberBright },
+    { id: "history", index: 0, code: "01", title: "ACTIVITY OVER TIME", shortTitle: "TIMELINE", accent: PALETTE.emberBright },
+    { id: "core", index: 1, code: "02", title: "WEBSITE ACTIVITY", shortTitle: "ACTIVITY", accent: PALETTE.concordBright },
+    { id: "sections", index: 2, code: "03", title: "EXPLORE THE WEBSITE", shortTitle: "EXPLORE", accent: PALETTE.goldBright },
+    { id: "projects", index: 3, code: "04", title: "PROJECTS & RECORDS", shortTitle: "PROJECTS", accent: PALETTE.goldBright },
+    { id: "content", index: 4, code: "05", title: "MUSIC & EXPERIENCES", shortTitle: "MUSIC", fullTitle: "Music & Interactive Experiences", accent: PALETTE.concordBright },
+    { id: "creator", index: 5, code: "06", title: "CREATOR LINKS", shortTitle: "CREATOR", accent: PALETTE.emberBright },
+    { id: "discovery", index: 6, code: "07", title: "HOW PEOPLE FOUND US", shortTitle: "FOUND US", accent: PALETTE.concordBright },
     { id: "docs", index: 7, code: "08", title: "HOW THIS WORKS", shortTitle: "HOW IT WORKS", accent: PALETTE.goldBright },
     { id: "index", index: 8, code: "TOPICS", title: "ALL TOPICS", shortTitle: "ALL TOPICS", auxiliary: true, accent: PALETTE.concordBright }
   ];
 
   function getControlsForView(viewIndex) {
     if (viewIndex === 0) {
-      // 01 WEBSITE ACTIVITY: spacious 4-arc V5 primary layout
+      // 01 ACTIVITY OVER TIME: spacious 4-arc V5 primary layout (+ left/right equatorial scale controls)
       return [
-        { id: "nav-records", lines: ["PROJECTS", "& RECORDS"], ariaLabel: "Open 03 Projects & Records", action: "channel", targetView: 2, accent: PALETTE.goldBright },
-        { id: "nav-history", lines: ["ACTIVITY", "OVER TIME"], ariaLabel: "Open 07 Activity Over Time", action: "channel", targetView: 6, accent: PALETTE.emberBright },
+        { id: "nav-activity", lines: ["WEBSITE", "ACTIVITY"], ariaLabel: "Open 02 Website Activity", action: "channel", targetView: 1, accent: PALETTE.concordBright },
+        { id: "nav-records", lines: ["PROJECTS", "& RECORDS"], ariaLabel: "Open 04 Projects & Records", action: "channel", targetView: 3, accent: PALETTE.goldBright },
         { id: "nav-index", lines: ["ALL", "TOPICS"], ariaLabel: "Open All Topics auxiliary view", action: "channel", targetView: 8, accent: PALETTE.concordBright },
         { id: "exit-surface", lines: ["RETURN", "TO SITE"], ariaLabel: "Disconnect and return to ordinary website", action: "exit", accent: PALETTE.goldBright, isExit: true }
       ];
     }
     if (viewIndex === 8) {
-      // ALL TOPICS (auxiliary view, not a 9th channel): direct access to topics + Overview / Return
+      // ALL TOPICS (auxiliary view, not a 9th channel): direct access to topics + Return
       return [
-        { id: "ch-sections", lines: ["02", "EXPLORE"], ariaLabel: "Open 02 Explore the Website", action: "channel", targetView: 1, accent: PALETTE.goldBright },
-        { id: "ch-projects", lines: ["03", "PROJECTS"], ariaLabel: "Open 03 Projects & Records", action: "channel", targetView: 2, accent: PALETTE.goldBright },
-        { id: "ch-content", lines: ["04", "MUSIC"], ariaLabel: "Open 04 Music & Interactive Experiences", action: "channel", targetView: 3, accent: PALETTE.concordBright },
-        { id: "ch-creator", lines: ["05", "CREATOR"], ariaLabel: "Open 05 Creator Links", action: "channel", targetView: 4, accent: PALETTE.emberBright },
-        { id: "ch-discovery", lines: ["06", "FOUND US"], ariaLabel: "Open 06 How People Found Us", action: "channel", targetView: 5, accent: PALETTE.concordBright },
+        { id: "ch-core", lines: ["02", "ACTIVITY"], ariaLabel: "Open 02 Website Activity", action: "channel", targetView: 1, accent: PALETTE.concordBright },
+        { id: "ch-sections", lines: ["03", "EXPLORE"], ariaLabel: "Open 03 Explore the Website", action: "channel", targetView: 2, accent: PALETTE.goldBright },
+        { id: "ch-projects", lines: ["04", "PROJECTS"], ariaLabel: "Open 04 Projects & Records", action: "channel", targetView: 3, accent: PALETTE.goldBright },
+        { id: "ch-content", lines: ["05", "MUSIC"], ariaLabel: "Open 05 Music & Interactive Experiences", action: "channel", targetView: 4, accent: PALETTE.concordBright },
+        { id: "ch-creator", lines: ["06", "CREATOR"], ariaLabel: "Open 06 Creator Links", action: "channel", targetView: 5, accent: PALETTE.emberBright },
+        { id: "ch-discovery", lines: ["07", "FOUND US"], ariaLabel: "Open 07 How People Found Us", action: "channel", targetView: 6, accent: PALETTE.concordBright },
         { id: "ch-docs", lines: ["08", "HOW IT WORKS"], ariaLabel: "Open 08 How This Works", action: "channel", targetView: 7, accent: PALETTE.goldBright },
-        { id: "return-core", lines: ["01", "ACTIVITY"], ariaLabel: "Return to 01 Website Activity", action: "channel", targetView: 0, accent: PALETTE.concordBright },
         { id: "exit-surface", lines: ["RETURN", "TO SITE"], ariaLabel: "Disconnect and return to ordinary website", action: "exit", accent: PALETTE.emberBright, isExit: true }
       ];
     }
     if (viewIndex === 7) {
-      // 08 HOW THIS WORKS: grounded links + Overview / Return
+      // 08 HOW THIS WORKS: grounded links + Timeline / Return
       return [
         { id: "link-breach", lines: ["BREACH", "TOOL"], ariaLabel: "Open related utility DAJ Cathedral Breach Tool", action: "href", href: "../../archive-probe/", accent: PALETTE.emberBright },
         { id: "link-privacy", lines: ["PRIVACY", "NOTICE"], ariaLabel: "Open Privacy and Storage notice", action: "href", href: "../../privacy/", accent: PALETTE.goldBright },
-        { id: "return-core", lines: ["01", "ACTIVITY"], ariaLabel: "Return to 01 Website Activity", action: "channel", targetView: 0, accent: PALETTE.concordBright },
+        { id: "return-core", lines: ["01", "TIMELINE"], ariaLabel: "Return to 01 Activity Over Time", action: "channel", targetView: 0, accent: PALETTE.emberBright },
         { id: "exit-surface", lines: ["RETURN", "TO SITE"], ariaLabel: "Disconnect and return to ordinary website", action: "exit", accent: PALETTE.goldBright, isExit: true }
       ];
     }
-    // Contextual data topics (02..07): Previous / Next Topic + Website Activity + Return to Site
+    // Contextual data topics (02..07): Previous / Next Topic + 01 Timeline + Return to Site
     var prevIdx = viewIndex === 1 ? 7 : viewIndex - 1;
     var nextIdx = viewIndex === 7 ? 1 : viewIndex + 1;
     return [
       { id: "nav-prev", lines: ["PREV", CHANNEL_VIEWS[prevIdx].shortTitle], ariaLabel: "Previous topic: " + CHANNEL_VIEWS[prevIdx].title, action: "channel", targetView: prevIdx, accent: PALETTE.goldBright },
       { id: "nav-next", lines: ["NEXT", CHANNEL_VIEWS[nextIdx].shortTitle], ariaLabel: "Next topic: " + CHANNEL_VIEWS[nextIdx].title, action: "channel", targetView: nextIdx, accent: PALETTE.emberBright },
-      { id: "return-core", lines: ["01", "ACTIVITY"], ariaLabel: "Return to 01 Website Activity", action: "channel", targetView: 0, accent: PALETTE.concordBright },
+      { id: "return-core", lines: ["01", "TIMELINE"], ariaLabel: "Return to 01 Activity Over Time", action: "channel", targetView: 0, accent: PALETTE.emberBright },
       { id: "exit-surface", lines: ["RETURN", "TO SITE"], ariaLabel: "Disconnect and return to ordinary website", action: "exit", accent: PALETTE.goldBright, isExit: true }
     ];
   }
@@ -102,18 +102,18 @@
     var ctrls = getControlsForView(viewIndex);
     var placed = [];
     var isCompactTouch = (mode === "portrait" || mode === "landscape");
-    var isHistoryView = (viewIndex === 6);
+    var isHistoryView = (view.id === "history");
 
     // Mathematically circular 1:1 Cathedral radial astrolabe across ALL viewports (desktop, portrait, landscape)!
     var coreCy = 0.5;
-    var coreR = isCompactTouch ? 0.232 : 0.236;
+    var coreR = isCompactTouch ? 0.240 : 0.242;
 
     if (ctrls.length === 8) {
       // 8-sector Cathedral ring with 2 intentionally unassembled fictional sectors
       var stepDeg = 36;
       var baseDeg = -162;
-      var rMin8 = isCompactTouch ? 0.264 : 0.270;
-      var rMax8 = isCompactTouch ? 0.444 : 0.432;
+      var rMin8 = isCompactTouch ? 0.270 : 0.274;
+      var rMax8 = isCompactTouch ? 0.454 : 0.442;
       var rMid8 = (rMin8 + rMax8) * 0.5;
       for (var k = 0; k < 8; k++) {
         var a0 = baseDeg + k * stepDeg + 3;
@@ -126,8 +126,8 @@
       }
     } else {
       // Approved V5 spacious 4-arc radial layout preserved on both desktop and mobile
-      var rMin4 = isCompactTouch ? 0.258 : 0.264;
-      var rMax4 = isCompactTouch ? 0.438 : 0.424;
+      var rMin4 = isCompactTouch ? 0.264 : 0.268;
+      var rMax4 = isCompactTouch ? 0.450 : 0.436;
       var slots = [
         { rMin: rMin4, rMax: rMax4, aStartDeg: -158, aEndDeg: -96 },
         { rMin: rMin4, rMax: rMax4, aStartDeg: -84, aEndDeg: -22 },
@@ -145,7 +145,7 @@
       }
     }
 
-    // Channel 07 (Activity Over Time): 2 mechanical radial arc controls in the unused left & right equatorial spaces!
+    // Channel 01 (Activity Over Time): 2 mechanical radial arc controls in the left & right equatorial spaces!
     // Left radial control = previous time resolution; Right radial control = next time resolution.
     // Zero external buttons outside the circular instrument.
     if (isHistoryView) {
@@ -154,8 +154,8 @@
       if (curIdx < 0) curIdx = 0;
       var prevRes = TIMELINE_RESOLUTION_ORDER[(curIdx - 1 + TIMELINE_RESOLUTION_ORDER.length) % TIMELINE_RESOLUTION_ORDER.length];
       var nextRes = TIMELINE_RESOLUTION_ORDER[(curIdx + 1) % TIMELINE_RESOLUTION_ORDER.length];
-      var eqRMin = isCompactTouch ? 0.258 : 0.264;
-      var eqRMax = isCompactTouch ? 0.438 : 0.424;
+      var eqRMin = isCompactTouch ? 0.264 : 0.268;
+      var eqRMax = isCompactTouch ? 0.450 : 0.436;
       var eqRMid = (eqRMin + eqRMax) * 0.5;
 
       // Left equatorial radial sector (164 deg .. 196 deg)

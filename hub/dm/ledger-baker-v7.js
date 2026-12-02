@@ -305,7 +305,7 @@
       else badge = status.stale ? ("ARCHIVE · " + status.ageDays + "D OLD") : "ARCHIVED LEDGER";
     }
 
-    if (viewIndex === 8) {
+    if (view.id === "index") {
       return {
         code: "TOPICS", title: "ALL TOPICS", shortTitle: "ALL TOPICS", primary: "8 TOPICS",
         contextLine: "CHOOSE A SECTOR",
@@ -318,26 +318,26 @@
       : { kicker: view.code, primary: status && status.state === "loading" ? "LOADING" : "...", secondary: badge };
 
     var contextLine = "CLICKS, NOT PEOPLE";
-    if (viewIndex === 0) contextLine = "CONSENTED INTERACTIONS";
-    else if (viewIndex === 1) contextLine = "SECTION EXPLORATIONS";
-    else if (viewIndex === 2) contextLine = "PROJECT OPENS";
-    else if (viewIndex === 3) contextLine = "LISTENS & CONSOLE RUNS";
-    else if (viewIndex === 4) contextLine = "EXTERNAL LINK CLICKS";
-    else if (viewIndex === 5) contextLine = "DISCOVERY SOURCES";
-    else if (viewIndex === 6) contextLine = "WEEKLY RHYTHM";
-    else if (viewIndex === 7) contextLine = "OPEN & ANONYMOUS";
+    if (view.id === "history") contextLine = "ACTIVITY RHYTHM";
+    else if (view.id === "core") contextLine = "CONSENTED INTERACTIONS";
+    else if (view.id === "sections") contextLine = "SECTION EXPLORATIONS";
+    else if (view.id === "projects") contextLine = "PROJECT OPENS";
+    else if (view.id === "content") contextLine = "LISTENS & CONSOLE RUNS";
+    else if (view.id === "creator") contextLine = "EXTERNAL LINK CLICKS";
+    else if (view.id === "discovery") contextLine = "DISCOVERY SOURCES";
+    else if (view.id === "docs") contextLine = "OPEN & ANONYMOUS";
 
     var detailLines = [];
     var bars = [];
     var timeline = null;
-    if (viewIndex === 7) {
+    if (view.id === "docs") {
       detailLines = ["COUNTS CLICKS, NOT PEOPLE", "OPT-IN · NO COOKIES", "NO PRIVATE DASHBOARD"];
     } else if (status && status.state === "ready" && summary) {
-      var rows = viewIndex === 1 ? summary.sections
-        : viewIndex === 2 ? summary.projectsAndRecords
-        : viewIndex === 3 ? summary.contentAndMedia
-        : viewIndex === 4 ? summary.creatorSignals
-        : viewIndex === 5 ? summary.discovery
+      var rows = view.id === "sections" ? summary.sections
+        : view.id === "projects" ? summary.projectsAndRecords
+        : view.id === "content" ? summary.contentAndMedia
+        : view.id === "creator" ? summary.creatorSignals
+        : view.id === "discovery" ? summary.discovery
         : null;
       if (rows) {
         var maxRowVal = 1;
@@ -354,7 +354,7 @@
         if (detailLines.length === 0) {
           detailLines.push("NO CLICKS RECORDED YET");
         }
-      } else if (viewIndex === 6) {
+      } else if (view.id === "history") {
         var reqRes = timelineResolution || "auto";
         var reqLabel = reqRes === "auto" ? "AUTO"
           : reqRes === "hours" ? "HOURLY"
@@ -376,7 +376,7 @@
           contextLine = "SCALE: " + reqLabel;
           detailLines.push("NO ACTIVITY RECORDED YET");
         }
-      } else if (viewIndex === 0 && summary.overview) {
+      } else if (view.id === "core" && summary.overview) {
         detailLines.push("COUNTS CLICKS, NOT PEOPLE");
         detailLines.push(summary.overview.weeksPublished + (summary.overview.weeksPublished === 1 ? " WEEK RECORDED" : " WEEKS RECORDED"));
         if (summary.overview.interestSuppressedCells > 0) {
@@ -391,9 +391,9 @@
       detailLines = ["NO CONCLUSION ABOUT", "ACTIVITY CAN BE DRAWN"];
     }
 
-    var rawPrimary = (viewIndex === 0 && status && status.state === "ready" && summary && summary.overview && summary.overview.interestTotalDisplay)
+    var rawPrimary = (view.id === "core" && status && status.state === "ready" && summary && summary.overview && summary.overview.interestTotalDisplay)
       ? summary.overview.interestTotalDisplay
-      : (viewIndex === 6 && timeline
+      : (view.id === "history" && timeline
           ? (timeline.points && timeline.points.length > 0
               ? String(timeline.points.reduce(function (acc, pt) { return acc + (pt.value || 0); }, 0))
               : "NO DATA")
@@ -443,9 +443,9 @@
     pxRect(ctx, coreCx, h * 0.018, fine, Math.max(20, coreCy - coreR - h * 0.02), P.concordBright);
 
     // 2. Monumental Cathedral frame + 48-tick vernier + 8 riveted buttresses + 2 omitted fictional sectors (ALL viewports!)
-    var rOuter = w * 0.456;
-    var rVernier = w * 0.436;
-    drawPixelArc(ctx, coreCx, coreCy, rOuter, 0, Math.PI * 2, med, viewIndex === 4 ? P.ember : P.gold, 0);
+    var rOuter = w * 0.470;
+    var rVernier = w * 0.450;
+    drawPixelArc(ctx, coreCx, coreCy, rOuter, 0, Math.PI * 2, med, view.id === "creator" ? P.ember : P.gold, 0);
     drawPixelArc(ctx, coreCx, coreCy, rOuter - 6 * sc, 0, Math.PI * 2, fine, P.steelLight, 0);
     drawPixelArc(ctx, coreCx, coreCy, rVernier, 0, Math.PI * 2, fine, P.goldDim, 8);
     for (var tick = 0; tick < 48; tick++) {
@@ -456,19 +456,19 @@
     }
     for (var b = 0; b < 8; b++) {
       var ba = (b / 8) * Math.PI * 2;
-      var bx = coreCx + Math.cos(ba) * (rOuter + 8 * sc), by = coreCy + Math.sin(ba) * (rOuter + 8 * sc);
-      pxRect(ctx, bx - med * 1.3, by - med * 1.3, med * 2.6, med * 2.6, b % 2 === 0 ? P.goldBright : P.steelLight);
+      var bx = coreCx + Math.cos(ba) * (rOuter + 6 * sc), by = coreCy + Math.sin(ba) * (rOuter + 6 * sc);
+      pxRect(ctx, bx - med * 1.2, by - med * 1.2, med * 2.4, med * 2.4, b % 2 === 0 ? P.goldBright : P.steelLight);
       pxRect(ctx, bx - fine * 0.5, by - fine * 0.5, fine, fine, P.black);
     }
     // Subtle dashed indicators for the 2 intentionally unassembled fictional sectors (left & right equator)
-    // On Channel 07, those two equatorial spaces host the mechanical < PREV / NEXT > timeline resolution controls!
-    if (viewIndex !== 6) {
-      drawPixelArc(ctx, coreCx, coreCy, w * 0.345, -18 * DEG, 18 * DEG, fine, P.goldDim, 10);
-      drawPixelArc(ctx, coreCx, coreCy, w * 0.345, 162 * DEG, 198 * DEG, fine, P.goldDim, 10);
+    // On Channel 01 (Activity Over Time), those two equatorial spaces host the mechanical < PREV / NEXT > resolution controls!
+    if (view.id !== "history") {
+      drawPixelArc(ctx, coreCx, coreCy, w * 0.354, -18 * DEG, 18 * DEG, fine, P.goldDim, 10);
+      drawPixelArc(ctx, coreCx, coreCy, w * 0.354, 162 * DEG, 198 * DEG, fine, P.goldDim, 10);
     }
 
-    // 3. Real Published Weekly Histogram Bars on outer core ring of 07 Activity Over Time
-    if (viewIndex === 6 && summary && summary.weeklyTrend && summary.weeklyTrend.length > 0) {
+    // 3. Real Published Weekly Histogram Bars on outer core ring of 01 Activity Over Time
+    if (view.id === "history" && summary && summary.weeklyTrend && summary.weeklyTrend.length > 0) {
       var trend = summary.weeklyTrend;
       var maxKnown = 1;
       for (var t = 0; t < trend.length; t++) if (trend[t].interest_known_total > maxKnown) maxKnown = trend[t].interest_known_total;
@@ -522,8 +522,8 @@
 
     pxRect(ctx, coreCx - 82 * cs, coreCy - 2 * cs, 164 * cs, Math.max(2, fine), P.gold);
 
-    // Baked central-core chart for 07 Activity Over Time (Hours -> Days -> Weeks -> Months)
-    if (viewIndex === 6 && info.timeline && info.timeline.points && info.timeline.points.length > 0) {
+    // Baked central-core chart for 01 Activity Over Time (Hours -> Days -> Weeks -> Months)
+    if (view.id === "history" && info.timeline && info.timeline.points && info.timeline.points.length > 0) {
       var pts = info.timeline.points;
       var chartW = 166 * cs;
       var chartH = 52 * cs;

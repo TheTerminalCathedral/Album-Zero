@@ -13,7 +13,7 @@
     return ((a & 255) << 24) | ((b & 255) << 16) | ((g & 255) << 8) | (r & 255);
   }
 
-  var BG_PIXEL = packABGR(8, 13, 18, 255);
+  var BG_PIXEL = packABGR(0, 0, 0, 255);
   var OCC_PIXEL = packABGR(130, 217, 242, 255);
   var RGB_PIXELS = [packABGR(230, 92, 72, 255), packABGR(82, 214, 143, 255), packABGR(107, 194, 240, 255)];
 
@@ -90,6 +90,8 @@
     var pointer = [0.5, 0.5], pointerActive = false;
     var touchPos = [0.5, 0.5], touchImpulseAmt = 0;
     var sensorState = { tiltX: 0, tiltY: 0, inertiaX: 0, inertiaY: 0 };
+    var settledTiltX = 0, settledTiltY = 0, sensorActivity = 0, sensorDetach = 0;
+    var detailMode = false, detailRadius = 0.242;
     var currentBaked = null;
 
     function reallocBuffers(newW, newH) {
@@ -111,6 +113,11 @@
 
     function enterSleep(reason) {
       isSleeping = true;
+      detailMode = false;
+      sensorActivity = 0;
+      sensorDetach = 0;
+      settledTiltX = sensorState.tiltX;
+      settledTiltY = sensorState.tiltY;
       if (rafId !== null && typeof cancelAnimationFrame === "function") { cancelAnimationFrame(rafId); rafId = null; }
       setLifecycle("SLEEPING", reason || "RECONSTRUCTION_COMPLETE");
     }
@@ -240,9 +247,41 @@
       }
 
       if (triggerDisruption) {
+        var isCoreDetail = Boolean(tOpts.transitionStyle === "core_detail" && hadPrev && sameDims);
+        detailMode = isCoreDetail;
+        if (isCoreDetail && Number.isFinite(tOpts.coreRadius)) {
+          detailRadius = Math.max(0.14, Math.min(0.32, tOpts.coreRadius));
+        }
         cellOccupied.fill(0); completedOccupiedPixels = 0; isComplete = false;
         activeElapsed = 0; transitionWallStart = typeof performance !== "undefined" ? performance.now() : Date.now();
-        energy = 1.0; origin = [ox != null ? ox : 0.5, oy != null ? oy : 0.5]; swirlDir = -swirlDir;
+        swirlDir = -swirlDir;
+
+        if (isCoreDetail) {
+          energy = 0.58; origin = [0.5, 0.5]; fragRadius = 0.0;
+          for (var cd = 0; cd < activeCount; cd++) {
+            var rCd = Math.hypot(tx[cd] - 0.5, ty[cd] - 0.5);
+            if (rCd <= detailRadius) {
+              var angCd = Math.atan2(ty[cd] - 0.5, tx[cd] - 0.5);
+              var spdCd = 0.14 + ((cd * 3571) % 100) / 600;
+              px[cd] = tx[cd]; py[cd] = ty[cd];
+              vx[cd] = -Math.sin(angCd) * swirlDir * spdCd;
+              vy[cd] = Math.cos(angCd) * swirlDir * spdCd;
+              pState[cd] = 0;
+            } else {
+              px[cd] = tx[cd]; py[cd] = ty[cd]; vx[cd] = 0; vy[cd] = 0; pState[cd] = 1;
+              var cIdxCd = cellGridXY[cd * 2 + 1] * gridW + cellGridXY[cd * 2];
+              if (!cellOccupied[cIdxCd]) { cellOccupied[cIdxCd] = 1; completedOccupiedPixels += cellPixelCounts[cd]; }
+            }
+          }
+          if (ox != null && oy != null && Math.hypot(ox - 0.5, oy - 0.5) > detailRadius) {
+            touchPos = [ox, oy]; touchImpulseAmt = 0.34;
+          }
+          if (stepMode) { setLifecycle("PAUSED_STEP", "STEP_MODE"); renderOnce(0.016, true); }
+          else wake();
+          return;
+        }
+
+        energy = 1.0; origin = [ox != null ? ox : 0.5, oy != null ? oy : 0.5];
 
         if (!hadPrev || !sameDims) {
           applyStartup(tOpts.startupMode, tOpts.emergenceSpread);
@@ -268,11 +307,14 @@
       energy *= Math.pow(0.24, subDt / params.fluidPhase);
       if (energy < 0.003) energy = 0;
       if (touchImpulseAmt > 0) touchImpulseAmt = Math.max(0, touchImpulseAmt - subDt * 6.0);
+      if (sensorDetach > 0) sensorDetach = Math.max(0, sensorDetach - subDt * 3.8);
+      if (sensorActivity > 0) sensorActivity = Math.max(0, sensorActivity - subDt * 1.15);
 
       updateSharedVelocityGrid(simTime);
 
-      var sfX = reducedMotion ? 0 : Math.max(-0.95, Math.min(0.95, sensorState.tiltX * physParams.gravityInfluence * 1.4 + sensorState.inertiaX * physParams.motionInertia * 1.6));
-      var sfY = reducedMotion ? 0 : Math.max(-0.95, Math.min(0.95, sensorState.tiltY * physParams.gravityInfluence * 1.4 + sensorState.inertiaY * physParams.motionInertia * 1.6));
+      var sfX = reducedMotion ? 0 : Math.max(-1.45, Math.min(1.45, sensorState.tiltX * Math.max(0.45, physParams.gravityInfluence * 2.2) + sensorState.inertiaX * Math.max(0.45, physParams.motionInertia * 2.4)));
+      var sfY = reducedMotion ? 0 : Math.max(-1.45, Math.min(1.45, sensorState.tiltY * Math.max(0.45, physParams.gravityInfluence * 2.2) + sensorState.inertiaY * Math.max(0.45, physParams.motionInertia * 2.4)));
+      var sfMag = Math.hypot(sfX, sfY);
 
       var waitingCount = 0, fluidCount = 0, crysCount = 0;
       for (var i = 0; i < activeCount; i++) {
@@ -331,6 +373,17 @@
               fluidCount += 1; continue;
             }
           }
+          if (sensorDetach > 0.05 && sfMag > 0.04) {
+            var sNoise = hashNoise2D(x * 1.3 + simTime, y * 1.3);
+            if (sNoise < Math.min(0.60, sensorDetach * 0.55)) {
+              pState[i] = 0;
+              var cIdxS = cellGridXY[i * 2 + 1] * gridW + cellGridXY[i * 2];
+              if (cellOccupied[cIdxS]) { cellOccupied[cIdxS] = 0; completedOccupiedPixels -= cellPixelCounts[i]; }
+              vx[i] = sfX * (0.36 + 0.30 * sNoise);
+              vy[i] = sfY * (0.36 + 0.30 * sNoise);
+              fluidCount += 1; continue;
+            }
+          }
           crysCount += 1; continue;
         }
 
@@ -340,8 +393,8 @@
         var dtx = tx[i] - x, dty = ty[i] - y, dist = Math.sqrt(dtx * dtx + dty * dty);
         var tFade = Math.max(0, Math.min(1, (dist - 0.014) / (0.145 - 0.014)));
         var distFade = tFade * tFade * (3 - 2 * tFade);
-        var sFade = Math.max(0, Math.min(1, (dist - 0.025) / (0.18 - 0.025)));
-        var sensorGate = energy * sFade * sFade * (3 - 2 * sFade);
+        var sFade = Math.max(0, Math.min(1, (dist - 0.010) / (0.12 - 0.010)));
+        var sensorGate = Math.max(energy, sensorActivity) * sFade * sFade * (3 - 2 * sFade) * 1.35;
 
         var fcx = x - 0.5, fcy = y - 0.5, rC = Math.sqrt(fcx * fcx + fcy * fcy) + 0.04;
         var vorAmp = params.vortexStrength * swirlDir * energy * 1.15 * distFade;
@@ -559,6 +612,20 @@
         if (!f) return;
         sensorState.tiltX = Number(f.tiltX) || 0; sensorState.tiltY = Number(f.tiltY) || 0;
         sensorState.inertiaX = Number(f.inertiaX) || 0; sensorState.inertiaY = Number(f.inertiaY) || 0;
+        if (reducedMotion || destroyed || hidden || stepMode) return;
+        var tiltDisp = Math.hypot(sensorState.tiltX - settledTiltX, sensorState.tiltY - settledTiltY);
+        var inertiaMag = Math.hypot(sensorState.inertiaX, sensorState.inertiaY);
+        if (isSleeping && (tiltDisp >= 0.12 || inertiaMag >= 0.16)) {
+          settledTiltX = sensorState.tiltX; settledTiltY = sensorState.tiltY;
+          sensorActivity = Math.min(1.0, Math.max(0.58, tiltDisp * 1.45 + inertiaMag * 1.25));
+          sensorDetach = Math.min(1.0, Math.max(0.42, tiltDisp * 1.20 + inertiaMag * 1.15));
+          detailMode = false; isComplete = false; activeElapsed = 0;
+          wake();
+        } else if (!isSleeping && (tiltDisp >= 0.10 || inertiaMag >= 0.15)) {
+          settledTiltX += (sensorState.tiltX - settledTiltX) * 0.35;
+          settledTiltY += (sensorState.tiltY - settledTiltY) * 0.35;
+          sensorActivity = Math.max(sensorActivity, Math.min(1.0, tiltDisp * 1.2 + inertiaMag * 1.1));
+        }
       },
       triggerTouchImpulse: function (nx, ny, strength) {
         if (reducedMotion || destroyed) return;

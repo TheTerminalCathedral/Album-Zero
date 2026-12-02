@@ -56,10 +56,14 @@
   uniform float u_momentum;
   uniform float u_releaseVariation;
 
-  // V5 Bounded Physical Sensor & Touch Impulse Uniforms
+  // V5 Bounded Physical Sensor, Touch Impulse & Magic 8-Ball Core Detail Uniforms
   uniform vec2 u_sensorForce;
+  uniform float u_sensorActivity;
+  uniform float u_sensorDetach;
   uniform vec2 u_touchPos;
   uniform float u_touchImpulse;
+  uniform float u_detailMode;
+  uniform float u_detailRadius;
 
   vec2 curlField(vec2 p, float t) {
     vec2 q = (p - 0.5) * u_flowScale;
@@ -145,6 +149,21 @@
         v_state = vec2(pulse, stateFlag);
         return;
       }
+      // Physical accelerometer / gyroscope detach wave (actual particle movement, not lighting-only!)
+      if (u_sensorDetach > 0.05 && length(u_sensorForce) > 0.04) {
+        float sNoise = hashNoise(floor(pos * 84.0) + vec2(floor(u_time * 4.0), 1.3));
+        vec2 dcS = pos - vec2(0.5);
+        vec2 tangS = vec2(-dcS.y, dcS.x) / (length(dcS) + 0.05);
+        if (sNoise < clamp(u_sensorDetach * 0.58, 0.0, 0.62)) {
+          stateFlag = 0.0;
+          pulse = -1.0;
+          vel = u_sensorForce * (0.36 + 0.34 * sNoise) + tangS * (0.09 * u_swirlDir);
+          v_pos = pos;
+          v_vel = vel;
+          v_state = vec2(pulse, stateFlag);
+          return;
+        }
+      }
       v_pos = a_target;
       v_vel = vec2(0.0);
       v_state = vec2(0.0, 1.0);
@@ -157,21 +176,29 @@
 
     vec2 flow = curlField(pos, u_time);
     float distFade = smoothstep(0.014, 0.145, dist);
-    float curlAmp = u_energy * 0.72 * u_turbulence * distFade;
+    float curlAmp = u_energy * (u_detailMode > 0.5 ? 0.54 : 0.72) * u_turbulence * distFade;
 
     vec2 fromCenter = pos - vec2(0.5);
     float rCenter = length(fromCenter);
     vec2 orbTang = vec2(-fromCenter.y, fromCenter.x) / (rCenter + 0.04);
-    vec2 vortexForce = orbTang * (u_vortexStrength * u_swirlDir * u_energy * 1.15 * distFade);
+    vec2 vortexForce = orbTang * (u_vortexStrength * u_swirlDir * u_energy * (u_detailMode > 0.5 ? 0.88 : 1.15) * distFade);
 
-    // V5 Sensor Gravity & Inertia: strictly attenuated by BOTH energy and distance to target
-    // so sensors NEVER prevent final convergence or require holding device perfectly still!
-    float sensorGate = u_energy * smoothstep(0.025, 0.18, dist);
-    vec2 sensorAcc = clamp(u_sensorForce, vec2(-0.95), vec2(0.95)) * sensorGate;
+    // V5 Sensor Gravity & Inertia: visibly pulls fluid particles along phone tilt & wrist motion,
+    // attenuated cleanly by both activity decay and distance so reconvergence & sleep are guaranteed!
+    float sensorGate = max(u_energy, u_sensorActivity) * smoothstep(0.010, 0.12, dist);
+    vec2 sensorAcc = clamp(u_sensorForce, vec2(-1.45), vec2(1.45)) * (sensorGate * 1.45);
 
     float k = ((18.0 + (1.0 - u_energy) * 28.0) * u_targetAttraction) / effMass;
     float c = ((0.68 + 0.44 * (1.0 - u_energy)) * u_damping) * 2.0 * sqrt(k);
     vec2 acc = flow * curlAmp + vortexForce + sensorAcc + toTarget * k - vel * c;
+
+    // In Magic 8-Ball core-detail mode, gently contain core fluid particles within the central lens
+    if (u_detailMode > 0.5 && length(a_target - vec2(0.5)) <= u_detailRadius) {
+      float maxCoreR = u_detailRadius + 0.025;
+      if (rCenter > maxCoreR) {
+        acc -= (fromCenter / (rCenter + 0.001)) * ((rCenter - maxCoreR) * 42.0);
+      }
+    }
 
     // Localized touch impulse wave
     if (u_touchImpulse > 0.05) {
@@ -301,13 +328,15 @@
   uniform float u_hasOutgoing;
   uniform float u_releaseVariation;
   uniform vec2 u_tiltLight;
+  uniform float u_detailMode;
+  uniform float u_detailRadius;
 
   float hashNoise(vec2 p) {
     return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453);
   }
 
   void main() {
-    vec3 bg = vec3(0.031, 0.051, 0.071);
+    vec3 bg = vec3(0.0, 0.0, 0.0);
     vec4 outTex = texture(u_outTex, v_uv);
     vec4 inTex  = texture(u_inTex, v_uv);
     ivec2 texPx = clamp(ivec2(floor(v_uv * vec2(u_texDims))), ivec2(0), u_texDims - ivec2(1));
@@ -323,7 +352,13 @@
     if (u_hasOutgoing > 0.5 && u_fragRadius < 1.35) {
       float dOrig = length(v_uv - u_origin);
       float jitter = (hashNoise(floor(v_uv * 128.0)) - 0.5) * u_releaseVariation;
-      outMask = (dOrig + jitter) > u_fragRadius ? 1.0 : 0.0;
+      if (u_detailMode > 0.5) {
+        // Magic 8-Ball detail transition: dissolve ONLY inside the central core
+        float dCore = length(v_uv - vec2(0.5));
+        outMask = (dCore <= u_detailRadius && (dCore + jitter * 0.45) > u_fragRadius * 0.42) ? 1.0 : 0.0;
+      } else {
+        outMask = (dOrig + jitter) > u_fragRadius ? 1.0 : 0.0;
+      }
     }
 
     if (u_debugLayer == 4) { outColor = vec4(mix(bg, outTex.rgb, outTex.a * outMask), 1.0); return; }
@@ -534,6 +569,12 @@
     var touchPos = [0.5, 0.5];
     var touchImpulseAmt = 0;
     var sensorState = { tiltX: 0, tiltY: 0, inertiaX: 0, inertiaY: 0 };
+    var settledTiltX = 0;
+    var settledTiltY = 0;
+    var sensorActivity = 0;
+    var sensorDetach = 0;
+    var detailMode = false;
+    var detailRadius = 0.242;
 
     var readIdx = 0;
     var rafId = null;
@@ -744,6 +785,11 @@
 
     function enterSleep(reason) {
       isSleeping = true;
+      detailMode = false;
+      sensorActivity = 0;
+      sensorDetach = 0;
+      settledTiltX = sensorState.tiltX;
+      settledTiltY = sensorState.tiltY;
       if (rafId !== null) { cancelAnimationFrame(rafId); rafId = null; }
       setLifecycle("SLEEPING", reason || "RECONSTRUCTION_COMPLETE");
     }
@@ -846,6 +892,98 @@
       }
 
       if (triggerDisruption) {
+        var isCoreDetail = Boolean(tOpts.transitionStyle === "core_detail" && hadPrev && prevBaked);
+        detailMode = isCoreDetail;
+        if (isCoreDetail && Number.isFinite(tOpts.coreRadius)) {
+          detailRadius = Math.max(0.14, Math.min(0.32, tOpts.coreRadius));
+        }
+
+        if (isCoreDetail) {
+          // Magic 8-Ball core-only organic transition:
+          // Keep outer mechanical structure 100% crystallized & crisp; dissolve & emerge ONLY inside the central core!
+          var gwD = baked.gridW || baked.gridDim;
+          var ghD = baked.gridH || baked.gridDim;
+          if (gwD !== maskW || ghD !== maskH) allocateMaskFbo(gwD, ghD);
+          var outerMaskRgba = new Uint8Array(gwD * ghD * 4);
+          var reqD = baked.requiredMaskBytes;
+          for (var gyD = 0; gyD < ghD; gyD++) {
+            var fboRowD = ghD - 1 - gyD;
+            var nyCell = (gyD + 0.5) / ghD;
+            for (var gxD = 0; gxD < gwD; gxD++) {
+              var nxCell = (gxD + 0.5) / gwD;
+              var dFromCenter = Math.hypot(nxCell - 0.5, nyCell - 0.5);
+              var keepOuter = dFromCenter > detailRadius;
+              var vD = keepOuter ? reqD[gyD * gwD + gxD] : 0;
+              var oD = (fboRowD * gwD + gxD) * 4;
+              outerMaskRgba[oD] = vD; outerMaskRgba[oD + 1] = 0; outerMaskRgba[oD + 2] = 0; outerMaskRgba[oD + 3] = 255;
+            }
+          }
+          gl.bindTexture(gl.TEXTURE_2D, maskTex);
+          gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, gwD, ghD, gl.RGBA, gl.UNSIGNED_BYTE, outerMaskRgba);
+
+          isComplete = false;
+          activeElapsed = 0;
+          transitionWallStart = performance.now();
+          energy = 0.58;
+          origin = [0.5, 0.5];
+          swirlDir = -swirlDir;
+          fragRadius = 0.0;
+
+          var detPos = new Float32Array(MAX_CAPACITY * 2);
+          var detVel = new Float32Array(MAX_CAPACITY * 2);
+          var detState = new Float32Array(MAX_CAPACITY * 2);
+          var nLen = Math.min(baked.targetsPos.length / 2, MAX_CAPACITY);
+          for (var di = 0; di < nLen; di++) {
+            var txD = baked.targetsPos[di * 2];
+            var tyD = baked.targetsPos[di * 2 + 1];
+            var dxC = txD - 0.5;
+            var dyC = tyD - 0.5;
+            var rC = Math.hypot(dxC, dyC);
+            if (rC <= detailRadius) {
+              // Core particle: detach organically with subtle Magic 8-Ball swirl + buoyant drift
+              var angleD = Math.atan2(dyC, dxC);
+              var jitterD = ((di * 2654435761) >>> 0) / 4294967296;
+              var swirlSpd = 0.14 + jitterD * 0.18;
+              var driftR = (jitterD - 0.5) * 0.032;
+              detPos[di * 2] = Math.max(0.24, Math.min(0.76, txD + Math.cos(angleD + 1.1 * swirlDir) * driftR));
+              detPos[di * 2 + 1] = Math.max(0.24, Math.min(0.76, tyD + Math.sin(angleD + 1.1 * swirlDir) * driftR));
+              detVel[di * 2] = (-Math.sin(angleD) * swirlDir) * swirlSpd + (txD - 0.5) * 0.12;
+              detVel[di * 2 + 1] = (Math.cos(angleD) * swirlDir) * swirlSpd + (tyD - 0.5) * 0.12;
+              detState[di * 2] = 0.0;
+              detState[di * 2 + 1] = 0.0;
+            } else {
+              // Outer mechanical structure: stays completely stable & crystallized
+              detPos[di * 2] = txD;
+              detPos[di * 2 + 1] = tyD;
+              detVel[di * 2] = 0.0;
+              detVel[di * 2 + 1] = 0.0;
+              detState[di * 2] = 0.0;
+              detState[di * 2 + 1] = 1.0;
+            }
+          }
+          gl.bindBuffer(gl.ARRAY_BUFFER, posBufs[readIdx]);
+          gl.bufferSubData(gl.ARRAY_BUFFER, 0, detPos);
+          gl.bindBuffer(gl.ARRAY_BUFFER, velBufs[readIdx]);
+          gl.bufferSubData(gl.ARRAY_BUFFER, 0, detVel);
+          gl.bindBuffer(gl.ARRAY_BUFFER, stateBufs[readIdx]);
+          gl.bufferSubData(gl.ARRAY_BUFFER, 0, detState);
+          gl.bindBuffer(gl.ARRAY_BUFFER, null);
+
+          // Small tactile physical response on the tapped left/right control itself
+          if (ox != null && oy != null && Math.hypot(ox - 0.5, oy - 0.5) > detailRadius) {
+            touchPos = [ox, oy];
+            touchImpulseAmt = 0.34;
+          }
+
+          if (stepMode) {
+            setLifecycle("PAUSED_STEP", "STEP_MODE");
+            renderOnce(0.016, true);
+          } else {
+            wake();
+          }
+          return;
+        }
+
         clearMaskFbo();
         isComplete = false;
         activeElapsed = 0;
@@ -937,10 +1075,16 @@
       if (touchImpulseAmt > 0) {
         touchImpulseAmt = Math.max(0, touchImpulseAmt - subDt * 6.0);
       }
+      if (sensorDetach > 0) {
+        sensorDetach = Math.max(0, sensorDetach - subDt * 3.8);
+      }
+      if (sensorActivity > 0) {
+        sensorActivity = Math.max(0, sensorActivity - subDt * 1.15);
+      }
 
       var writeIdx = 1 - readIdx;
-      var sfX = reducedMotion ? 0 : (sensorState.tiltX * physParams.gravityInfluence * 1.4 + sensorState.inertiaX * physParams.motionInertia * 1.6);
-      var sfY = reducedMotion ? 0 : (sensorState.tiltY * physParams.gravityInfluence * 1.4 + sensorState.inertiaY * physParams.motionInertia * 1.6);
+      var sfX = reducedMotion ? 0 : (sensorState.tiltX * Math.max(0.45, physParams.gravityInfluence * 2.2) + sensorState.inertiaX * Math.max(0.45, physParams.motionInertia * 2.4));
+      var sfY = reducedMotion ? 0 : (sensorState.tiltY * Math.max(0.45, physParams.gravityInfluence * 2.2) + sensorState.inertiaY * Math.max(0.45, physParams.motionInertia * 2.4));
 
       gl.useProgram(simProg);
       gl.uniform1f(gl.getUniformLocation(simProg, "u_dt"), subDt);
@@ -965,8 +1109,12 @@
       gl.uniform1f(gl.getUniformLocation(simProg, "u_releaseVariation"), activeReleaseVariation);
 
       gl.uniform2f(gl.getUniformLocation(simProg, "u_sensorForce"), sfX, sfY);
+      gl.uniform1f(gl.getUniformLocation(simProg, "u_sensorActivity"), sensorActivity);
+      gl.uniform1f(gl.getUniformLocation(simProg, "u_sensorDetach"), sensorDetach);
       gl.uniform2f(gl.getUniformLocation(simProg, "u_touchPos"), touchPos[0], touchPos[1]);
       gl.uniform1f(gl.getUniformLocation(simProg, "u_touchImpulse"), touchImpulseAmt);
+      gl.uniform1f(gl.getUniformLocation(simProg, "u_detailMode"), detailMode ? 1.0 : 0.0);
+      gl.uniform1f(gl.getUniformLocation(simProg, "u_detailRadius"), detailRadius);
 
       if (checkGlErrors && typeof gl.getError === "function") while (gl.getError() !== 0) {}
 
@@ -1061,6 +1209,8 @@
       gl.uniform1f(gl.getUniformLocation(compProg, "u_releaseVariation"), activeReleaseVariation);
       var tlScale = reducedMotion ? 0 : physParams.tiltIllumination;
       gl.uniform2f(gl.getUniformLocation(compProg, "u_tiltLight"), sensorState.tiltX * tlScale, sensorState.tiltY * tlScale);
+      gl.uniform1f(gl.getUniformLocation(compProg, "u_detailMode"), detailMode ? 1.0 : 0.0);
+      gl.uniform1f(gl.getUniformLocation(compProg, "u_detailRadius"), detailRadius);
       gl.bindVertexArray(null);
       gl.drawArrays(gl.TRIANGLES, 0, 3);
 
@@ -1297,21 +1447,23 @@
       },
       setSensorForces: function (f) {
         if (!f) return;
-        var prevTiltX = sensorState.tiltX;
-        var prevTiltY = sensorState.tiltY;
         sensorState.tiltX = Number(f.tiltX) || 0;
         sensorState.tiltY = Number(f.tiltY) || 0;
         sensorState.inertiaX = Number(f.inertiaX) || 0;
         sensorState.inertiaY = Number(f.inertiaY) || 0;
 
+        if (reducedMotion || contextLost || destroyed || hidden || stepMode) return;
+
+        // Measure cumulative tilt displacement from settled posture (NOT 60Hz per-frame delta!)
+        var tiltDisp = Math.hypot(sensorState.tiltX - settledTiltX, sensorState.tiltY - settledTiltY);
         var inertiaMag = Math.hypot(sensorState.inertiaX, sensorState.inertiaY);
-        var tiltDelta = Math.hypot(sensorState.tiltX - prevTiltX, sensorState.tiltY - prevTiltY);
-        // Enjoyable bounded physical shimmer on noticeable wrist motion/tilt change, then returns to SLEEPING
-        if (isSleeping && !reducedMotion && !contextLost && !destroyed && !hidden && !stepMode && (inertiaMag > 0.22 || tiltDelta > 0.16)) {
-          var impX = Math.max(0.15, Math.min(0.85, 0.5 + sensorState.tiltX * 0.30));
-          var impY = Math.max(0.15, Math.min(0.85, 0.5 + sensorState.tiltY * 0.30));
-          touchPos = [impX, impY];
-          touchImpulseAmt = Math.min(0.95, Math.max(0.28, (inertiaMag + tiltDelta) * 0.85));
+
+        if (isSleeping && (tiltDisp >= 0.12 || inertiaMag >= 0.16)) {
+          settledTiltX = sensorState.tiltX;
+          settledTiltY = sensorState.tiltY;
+          sensorActivity = Math.min(1.0, Math.max(0.58, tiltDisp * 1.45 + inertiaMag * 1.25));
+          sensorDetach = Math.min(1.0, Math.max(0.42, tiltDisp * 1.20 + inertiaMag * 1.15));
+          detailMode = false;
           isComplete = false;
           activeElapsed = 0;
           clearPendingQueries();
@@ -1319,8 +1471,18 @@
           return;
         }
 
-        // Event-driven settled tilt illumination refresh (no continuous animation loop!)
-        if (isSleeping && !reducedMotion && !contextLost && !destroyed && !hidden && physParams.tiltIllumination > 0.01) {
+        if (!isSleeping && (tiltDisp >= 0.10 || inertiaMag >= 0.15)) {
+          settledTiltX += (sensorState.tiltX - settledTiltX) * 0.35;
+          settledTiltY += (sensorState.tiltY - settledTiltY) * 0.35;
+          sensorActivity = Math.max(sensorActivity, Math.min(1.0, tiltDisp * 1.2 + inertiaMag * 1.1));
+          if (inertiaMag >= 0.28) {
+            sensorDetach = Math.max(sensorDetach, Math.min(0.65, inertiaMag * 0.75));
+          }
+          return;
+        }
+
+        // Secondary subtle tilt sheen when sleeping with micro-tilt below physical wake threshold
+        if (isSleeping && physParams.tiltIllumination > 0.01) {
           renderOnce(0.016, false);
         }
       },

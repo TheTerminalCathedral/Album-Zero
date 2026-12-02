@@ -45,7 +45,7 @@
 
   var enteredViaCrt = window.location.hash === "#crt-enter" || window.location.hash === "#breach-enter";
   var enteredFromBreachGame = window.location.hash === "#breach-enter";
-  var currentView = 0; // 01 WEBSITE ACTIVITY
+  var currentView = 0; // 01 ACTIVITY OVER TIME (promoted default entry across all paths)
   var currentTimelineResolution = "auto";
   var currentLayout = null;
   var qualityCtrl = null;
@@ -81,8 +81,9 @@
     var vh = Math.max(300, window.innerHeight || 768);
     var mode = Geo.selectGeometryMode(vw, vh, "auto");
     // Strictly square 1:1 stage across desktop, portrait, and landscape -> mathematically circular everywhere!
-    var pad = mode === "desktop" ? 24 : 8;
-    var side = Math.max(280, Math.round(Math.min(vw - pad, vh - pad, 960)));
+    // Full-bleed on mobile (pad=0) with pure-black void canvas eliminates rectangular framing and maximizes viewport usage.
+    var pad = mode === "desktop" ? 16 : 0;
+    var side = Math.max(280, Math.round(Math.min(vw - pad, vh - pad, 1024)));
     return { vw: vw, vh: vh, mode: mode, cssW: side, cssH: side };
   }
 
@@ -192,15 +193,25 @@
   function activateControl(ctrl, ox, oy) {
     if (!ctrl || isExiting) return;
     if (ctrl.action === "channel" && typeof ctrl.targetView === "number") {
+      // Main channel change: existing full reconstruction
       bakeAndRender(ctrl.targetView, true, ox != null ? ox : 0.5, oy != null ? oy : 0.5);
     } else if (ctrl.action === "resolution_step" && ctrl.targetResolution) {
+      // Detail change: subtle Magic 8-Ball central material transformation + small physical control response
       currentTimelineResolution = ctrl.targetResolution;
-      bakeAndRender(currentView, false, 0.5, 0.5, { quietInPlace: true });
+      var coreR = currentLayout && currentLayout.core ? currentLayout.core.r : 0.242;
+      bakeAndRender(currentView, true, ox != null ? ox : ctrl.cx, oy != null ? oy : ctrl.cy, {
+        transitionStyle: "core_detail",
+        coreRadius: coreR
+      });
       announce("Timeline resolution set to " + ctrl.targetResolution + ".");
     } else if (ctrl.action === "resolution" && ctrl.resolution) {
       if (currentTimelineResolution !== ctrl.resolution) {
         currentTimelineResolution = ctrl.resolution;
-        bakeAndRender(currentView, false, 0.5, 0.5, { quietInPlace: true });
+        var coreR2 = currentLayout && currentLayout.core ? currentLayout.core.r : 0.242;
+        bakeAndRender(currentView, true, ox != null ? ox : 0.5, oy != null ? oy : 0.5, {
+          transitionStyle: "core_detail",
+          coreRadius: coreR2
+        });
         announce("Timeline resolution set to " + ctrl.resolution + ".");
       }
     } else if (ctrl.action === "href" && ctrl.href) {
@@ -330,12 +341,41 @@
 
     if (!currentSummary || currentStatus.state !== "ready") return;
 
+    if (currentSummary.weeklyTrend && currentSummary.weeklyTrend.length) {
+      var histSec = el("section", "v7-text-section");
+      histSec.appendChild(el("h2", "", "01 · Activity Over Time"));
+      histSec.appendChild(el("p", "", "Weekly totals of recorded interactions (archived completed weeks plus the live current week when active)."));
+      var hTable = el("table", "v7-text-table");
+      var hHead = document.createElement("thead");
+      var hTr = document.createElement("tr");
+      hTr.appendChild(el("th", "", "Week Starting (UTC)"));
+      hTr.appendChild(el("th", "", "Site Interactions"));
+      hTr.appendChild(el("th", "", "Discovery Sources"));
+      hTr.appendChild(el("th", "", "Historical <5 Items"));
+      hHead.appendChild(hTr);
+      hTable.appendChild(hHead);
+
+      var hBody = document.createElement("tbody");
+      for (var w = 0; w < currentSummary.weeklyTrend.length; w++) {
+        var wk = currentSummary.weeklyTrend[w];
+        var wTr = document.createElement("tr");
+        wTr.appendChild(el("td", "", wk.week_start));
+        wTr.appendChild(el("td", "", wk.interest_display));
+        wTr.appendChild(el("td", "", wk.discovery_display));
+        wTr.appendChild(el("td", "", String((wk.interest_suppressed_metrics || 0) + (wk.discovery_suppressed_metrics || 0))));
+        hBody.appendChild(wTr);
+      }
+      hTable.appendChild(hBody);
+      histSec.appendChild(hTable);
+      textDynamicEl.appendChild(histSec);
+    }
+
     var channelDefs = [
-      { code: "02", title: "Explore the Website", desc: "Consented clicks on the main website sections (counts clicks, not people).", rows: currentSummary.sections },
-      { code: "03", title: "Projects & Records", desc: "Consented opens of specific projects, software, and archive records.", rows: currentSummary.projectsAndRecords },
-      { code: "04", title: "Music & Interactive Experiences", desc: "Audio plays, document reads, downloads, and interactive console sessions.", rows: currentSummary.contentAndMedia },
-      { code: "05", title: "Creator Links", desc: "Consented clicks on Dan's external profile and contact links.", rows: currentSummary.creatorSignals },
-      { code: "06", title: "How People Found Us", desc: "Broad referring category on first consented action (never stores full URLs).", rows: currentSummary.discovery }
+      { code: "03", title: "Explore the Website", desc: "Consented clicks on the main website sections (counts clicks, not people).", rows: currentSummary.sections },
+      { code: "04", title: "Projects & Records", desc: "Consented opens of specific projects, software, and archive records.", rows: currentSummary.projectsAndRecords },
+      { code: "05", title: "Music & Interactive Experiences", desc: "Audio plays, document reads, downloads, and interactive console sessions.", rows: currentSummary.contentAndMedia },
+      { code: "06", title: "Creator Links", desc: "Consented clicks on Dan's external profile and contact links.", rows: currentSummary.creatorSignals },
+      { code: "07", title: "How People Found Us", desc: "Broad referring category on first consented action (never stores full URLs).", rows: currentSummary.discovery }
     ];
 
     for (var c = 0; c < channelDefs.length; c++) {
@@ -366,35 +406,6 @@
         sec.appendChild(table);
       }
       textDynamicEl.appendChild(sec);
-    }
-
-    if (currentSummary.weeklyTrend && currentSummary.weeklyTrend.length) {
-      var histSec = el("section", "v7-text-section");
-      histSec.appendChild(el("h2", "", "07 · Activity Over Time"));
-      histSec.appendChild(el("p", "", "Weekly totals of recorded interactions (archived completed weeks plus the live current week when active)."));
-      var hTable = el("table", "v7-text-table");
-      var hHead = document.createElement("thead");
-      var hTr = document.createElement("tr");
-      hTr.appendChild(el("th", "", "Week Starting (UTC)"));
-      hTr.appendChild(el("th", "", "Site Interactions"));
-      hTr.appendChild(el("th", "", "Discovery Sources"));
-      hTr.appendChild(el("th", "", "Historical <5 Items"));
-      hHead.appendChild(hTr);
-      hTable.appendChild(hHead);
-
-      var hBody = document.createElement("tbody");
-      for (var w = 0; w < currentSummary.weeklyTrend.length; w++) {
-        var wk = currentSummary.weeklyTrend[w];
-        var wTr = document.createElement("tr");
-        wTr.appendChild(el("td", "", wk.week_start));
-        wTr.appendChild(el("td", "", wk.interest_display));
-        wTr.appendChild(el("td", "", wk.discovery_display));
-        wTr.appendChild(el("td", "", String((wk.interest_suppressed_metrics || 0) + (wk.discovery_suppressed_metrics || 0))));
-        hBody.appendChild(wTr);
-      }
-      hTable.appendChild(hBody);
-      histSec.appendChild(hTable);
-      textDynamicEl.appendChild(histSec);
     }
   }
 
@@ -458,10 +469,13 @@
     if (st === "ACTIVE") {
       btnSensors.textContent = "MOTION: ON";
       btnSensors.setAttribute("aria-pressed", "true");
+    } else if (st === "LISTENING") {
+      btnSensors.textContent = "MOTION: WAIT";
+      btnSensors.setAttribute("aria-pressed", "false");
     } else if (st === "DENIED") {
       btnSensors.textContent = "MOTION: DENIED";
       btnSensors.setAttribute("aria-pressed", "false");
-    } else if (st === "UNSUPPORTED") {
+    } else if (st === "UNSUPPORTED" || st === "UNAVAILABLE") {
       btnSensors.textContent = "MOTION: N/A";
       btnSensors.setAttribute("aria-pressed", "false");
     } else {
@@ -481,7 +495,11 @@
     sensorCtrl = Sensors.createSensorController({
       reducedMotion: reducedMotion,
       onUpdate: applyForces,
-      onForces: applyForces
+      onForces: applyForces,
+      onStateChange: function () {
+        syncSensorButtonUi();
+        updateDiagOverlay();
+      }
     });
     sensorCtrl.setInstrumentOpen(true);
 
@@ -492,8 +510,8 @@
       syncSensorButtonUi();
 
       // On Android / non-iOS browsers in a Secure Context where requestPermission() is not required,
-      // enable local motion sensors automatically (toggleable OFF anytime via MOTION button).
-      if (caps.isSecureContext && !caps.requiresPermission) {
+      // start listening automatically; MOTION: ON appears ONLY once real numeric sensor data arrives.
+      if (caps.isSecureContext && !caps.requiresExplicitPermission) {
         sensorCtrl.requestAndEnable().then(function () {
           syncSensorButtonUi();
           updateDiagOverlay();
@@ -501,7 +519,8 @@
       }
 
       btnSensors.addEventListener("click", function () {
-        if (sensorCtrl.getState() === "ACTIVE") {
+        var curSt = sensorCtrl.getState();
+        if (curSt === "ACTIVE" || curSt === "LISTENING") {
           sensorCtrl.disable();
           syncSensorButtonUi();
           updateDiagOverlay();
@@ -907,7 +926,8 @@
     getTimelineResolution: function () { return currentTimelineResolution; },
     setTimelineResolution: function (res) {
       currentTimelineResolution = res || "auto";
-      bakeAndRender(currentView, false, 0.5, 0.5, { quietInPlace: true });
+      var coreR = currentLayout && currentLayout.core ? currentLayout.core.r : 0.242;
+      bakeAndRender(currentView, true, 0.5, 0.5, { transitionStyle: "core_detail", coreRadius: coreR });
     },
     pollLiveSnapshotOnce: pollLiveSnapshotOnce,
     isTextFallbackOpen: function () { return isTextFallbackOpen; },
