@@ -35,7 +35,23 @@ import {
 } from "./collector-core.mjs";
 
 export const DEFAULT_SMALL_COUNT_THRESHOLD = 1;
+export const BREACH_MIN_WEEKLY_RUNS = 5;
 export const HEARTBEAT_REFRESH_DAYS = 6;
+
+export const BREACH_METRIC_CODES = [
+  "runs_submitted", "outcome_standard", "outcome_anomalous", "outcome_deadlock", "outcome_abandoned",
+  "depth_l1", "depth_l2", "depth_l3", "depth_gateway",
+  "shards_recovered", "ciphers_recovered", "cores_recovered",
+  "sigs_earned", "sigs_spent", "sigs_lost",
+  "upg_drill_buys", "upg_battery_buys", "upg_scanner_buys", "upg_cargo_buys",
+  "upg_drill_max", "upg_battery_max", "upg_scanner_max", "upg_cargo_max",
+  "upg_all_core_max", "upg_total_buys",
+  "hazards_hit", "power_depletions", "relays_collected",
+  "scan_pulses", "tether_recalls", "banked_trips",
+  "tiles_dug", "expeditions", "total_moves", "play_minutes"
+];
+
+export const BREACH_METRIC_SET = new Set(BREACH_METRIC_CODES);
 
 export const ALLOWED_METRICS_LIST = [
   "area_electronics", "area_ai", "area_software", "area_mechanical", "area_music", "area_lab", "area_human",
@@ -110,7 +126,41 @@ export function validateBatch(batch) {
       return { ok: false, reason: "invalid_count" };
     }
   }
+  if (batch.breach_counts !== undefined && batch.breach_counts !== null) {
+    if (typeof batch.breach_counts !== "object" || Array.isArray(batch.breach_counts)) {
+      return { ok: false, reason: "invalid_breach_counts" };
+    }
+    for (const [bCode, bVal] of Object.entries(batch.breach_counts)) {
+      if (bCode === "__proto__" || !BREACH_METRIC_SET.has(bCode)) {
+        return { ok: false, reason: "unknown_breach_metric" };
+      }
+      if (typeof bVal !== "number" || !Number.isInteger(bVal) || bVal < 0 || bVal > 100000000) {
+        return { ok: false, reason: "invalid_breach_count" };
+      }
+    }
+  }
   return { ok: true };
+}
+
+/**
+ * Publishes a completed week's Breach gameplay aggregate with >=5-run privacy suppression.
+ * Weeks with 1..4 runs publish ONLY `{ runs_submitted: "<5" }` (zero detailed distribution exposure).
+ */
+export function publishBreachWeek(breachCounts) {
+  if (!breachCounts || typeof breachCounts !== "object") return null;
+  const runs = Number(breachCounts.runs_submitted) || 0;
+  if (runs <= 0) return null;
+  if (runs < BREACH_MIN_WEEKLY_RUNS) {
+    return { runs_submitted: `<${BREACH_MIN_WEEKLY_RUNS}` };
+  }
+  const out = {};
+  for (const code of BREACH_METRIC_CODES) {
+    const v = Number(breachCounts[code]);
+    if (Number.isInteger(v) && v > 0) {
+      out[code] = v;
+    }
+  }
+  return out;
 }
 
 export function applySmallCountPrivacy(count, threshold) {
@@ -218,7 +268,7 @@ export function applyBatchesToLedger(currentLedger, batches, nowDate = new Date(
     const interestSummary = computePostSuppressionSummary(interestPublished);
     const discoverySummary = computePostSuppressionSummary(discoveryPublished);
 
-    next.weeks[wk] = {
+    const weekEntry = {
       week_start: wk,
       interest_known_total: interestSummary.knownTotal,
       interest_suppressed_metrics: interestSummary.suppressedMetrics,
@@ -227,6 +277,11 @@ export function applyBatchesToLedger(currentLedger, batches, nowDate = new Date(
       interest: interestPublished,
       discovery: discoveryPublished
     };
+    const publishedBreach = publishBreachWeek(batch.breach_counts);
+    if (publishedBreach) {
+      weekEntry.breach = publishedBreach;
+    }
+    next.weeks[wk] = weekEntry;
 
     // Store ONLY the completed Monday week_start (zero day-level max_date metadata)
     next.applied_batches[batch.batch_id] = wk;
@@ -249,10 +304,13 @@ export function applyBatchesToLedger(currentLedger, batches, nowDate = new Date(
   }
 
   const sortedWeeks = {};
+  let hasAnyBreachWeek = false;
   for (const wk of Object.keys(next.weeks).sort()) {
     sortedWeeks[wk] = next.weeks[wk];
+    if (next.weeks[wk] && next.weeks[wk].breach) hasAnyBreachWeek = true;
   }
   next.weeks = sortedWeeks;
+  next.schema_version = hasAnyBreachWeek ? 3 : SCHEMA_VERSION;
 
   const prevPublishedMs = next.published_at ? Date.parse(next.published_at) : NaN;
   const heartbeatDue =

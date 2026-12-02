@@ -383,8 +383,19 @@
         : null;
       if (view.id === "breach") {
         var bEntry = (summary.breachSignals && summary.breachSignals[0]) || { exactSum: 0, suppressedWeeks: 0 };
+        var bgSum = (summary.breachGameplay && summary.breachGameplay.totals) ? summary.breachGameplay.totals : {};
+        var bSub = Number(bgSum.runs_submitted) || 0;
+        var bRes = (Number(bgSum.outcome_standard) || 0) + (Number(bgSum.outcome_anomalous) || 0) + (Number(bgSum.outcome_deadlock) || 0);
         detailLines.push("LAUNCH CLICKS : " + formatCompactRowValue(bEntry));
-        detailLines.push("IN-GAME PLAY NOT TRACKED");
+        if (bSub > 0) {
+          detailLines.push("SUBMITTED RUNS : " + bSub);
+          detailLines.push("RESOLVED RUNS : " + bRes);
+        } else if (summary.breachGameplay && summary.breachGameplay.suppressedWeeks > 0) {
+          detailLines.push("SUBMITTED RUNS : <5 (WEEKLY)");
+          detailLines.push("OPT-IN · NOT UNIQUE PLAYERS");
+        } else {
+          detailLines.push("NO GAMEPLAY RUNS PUBLISHED YET");
+        }
       } else if (rows) {
         var maxRowVal = 1;
         for (var mv = 0; mv < Math.min(3, rows.length); mv++) {

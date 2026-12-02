@@ -25,8 +25,10 @@
 var SCHEMA_VERSION = 2;
 var MAX_PAYLOAD_BYTES = 128;
 var MAX_ADMIN_PAYLOAD_BYTES = 512;
+var MAX_BREACH_PAYLOAD_BYTES = 1536;
 var MAX_EVENTS_PER_MINUTE = 600;
 var MAX_WEEKLY_METRIC_COUNT = 1000000;
+var MAX_WEEKLY_BREACH_METRIC_COUNT = 100000000;
 var LOCK_TIMEOUT_MS = 5000;
 
 // Safety ceilings below Google's 500 KB ScriptProperties total quota and 9 KB per-property limit.
@@ -35,6 +37,7 @@ var MAX_FREEZE_STORE_BYTES = 480000;
 var MAX_PROPERTY_BYTES = 8000;
 
 var PREFIX_WBUF = "wbuf_";
+var PREFIX_BBUF = "bbuf_";
 var PREFIX_BATCH = "batch_";
 var SECRET_PROP_KEY = "EXPORT_SECRET";
 var KEY_HOURS_BUF = "tbuf_hours";
@@ -84,6 +87,175 @@ var ALLOWED_METRICS = (function () {
 
 function isAllowedMetric_(code) {
   return typeof code === "string" && code !== "__proto__" && HAS_OWN.call(ALLOWED_METRICS, code);
+}
+
+/**
+ * Authoritative 35-metric Cathedral Breach gameplay catalog with WASM-derived per-run ceilings.
+ * Must stay synchronized 1-to-1 with archive-probe/src/breach-stats.js, publish-ledger.mjs, and hub/ledger.js.
+ */
+var BREACH_METRIC_BOUNDS = (function () {
+  var m = Object.create(null);
+  m.runs_submitted = 1;
+  m.outcome_standard = 1;
+  m.outcome_anomalous = 1;
+  m.outcome_deadlock = 1;
+  m.outcome_abandoned = 1;
+  m.depth_l1 = 1;
+  m.depth_l2 = 1;
+  m.depth_l3 = 1;
+  m.depth_gateway = 1;
+  m.shards_recovered = 42;
+  m.ciphers_recovered = 56;
+  m.cores_recovered = 50;
+  m.sigs_earned = 4820;
+  m.sigs_spent = 4120;
+  m.sigs_lost = 4820;
+  m.upg_drill_buys = 3;
+  m.upg_battery_buys = 3;
+  m.upg_scanner_buys = 3;
+  m.upg_cargo_buys = 3;
+  m.upg_drill_max = 1;
+  m.upg_battery_max = 1;
+  m.upg_scanner_max = 1;
+  m.upg_cargo_max = 1;
+  m.upg_all_core_max = 1;
+  m.upg_total_buys = 13;
+  m.hazards_hit = 60;
+  m.power_depletions = 40;
+  m.relays_collected = 40;
+  m.scan_pulses = 150;
+  m.tether_recalls = 80;
+  m.banked_trips = 150;
+  m.tiles_dug = 1104;
+  m.expeditions = 150;
+  m.total_moves = 15000;
+  m.play_minutes = 240;
+  return m;
+})();
+
+var BREACH_UPGRADE_COSTS = {
+  drill: [0, 80, 280, 680],
+  battery: [0, 70, 240, 540],
+  scanner: [0, 60, 210, 460],
+  cargo: [0, 50, 170, 380],
+  finalModule: 900
+};
+
+function isAllowedBreachMetric_(code) {
+  return typeof code === "string" && code !== "__proto__" && HAS_OWN.call(BREACH_METRIC_BOUNDS, code);
+}
+
+function cumulativeBreachUpgradeCost_(arr, buys) {
+  var sum = 0;
+  for (var lv = 1; lv <= buys && lv < arr.length; lv++) {
+    sum += arr[lv];
+  }
+  return sum;
+}
+
+/**
+ * Validates a single-run Cathedral Breach summary packet against strict allowlists,
+ * WASM-derived bounds, and mathematical resource/economy conservation laws.
+ */
+function validateBreachRunSummary_(summary) {
+  if (!summary || typeof summary !== "object" || Array.isArray(summary)) {
+    return { ok: false, error: "invalid_breach_summary" };
+  }
+  var keys = Object.keys(summary);
+  var clean = Object.create(null);
+  for (var i = 0; i < keys.length; i++) {
+    var k = keys[i];
+    if (!isAllowedBreachMetric_(k)) {
+      return { ok: false, error: "unknown_breach_metric" };
+    }
+    var v = summary[k];
+    if (typeof v !== "number" || !isFinite(v) || Math.floor(v) !== v || v < 0 || v > BREACH_METRIC_BOUNDS[k]) {
+      return { ok: false, error: "breach_metric_out_of_bounds" };
+    }
+    clean[k] = v;
+  }
+
+  function g(name) {
+    return HAS_OWN.call(clean, name) ? clean[name] : 0;
+  }
+
+  // 1. Exactly 1 submitted run & mutually exclusive terminal outcome
+  if (g("runs_submitted") !== 1) return { ok: false, error: "runs_submitted_must_be_1" };
+  var outcomeSum = g("outcome_standard") + g("outcome_anomalous") + g("outcome_deadlock") + g("outcome_abandoned");
+  if (outcomeSum !== 1) return { ok: false, error: "outcomes_must_be_mutually_exclusive" };
+
+  // 2. Exact resource-to-SIGS conservation
+  var expectedEarned = g("shards_recovered") * 10 + g("ciphers_recovered") * 25 + g("cores_recovered") * 60;
+  if (g("sigs_earned") !== expectedEarned) return { ok: false, error: "sigs_earned_conservation_mismatch" };
+
+  // 3. SIGS spend + loss cannot exceed earned
+  if (g("sigs_spent") + g("sigs_lost") > g("sigs_earned")) {
+    return { ok: false, error: "sigs_spend_loss_exceeds_earned" };
+  }
+
+  // 4. Upgrade cost & max-level consistency
+  var dBuys = g("upg_drill_buys");
+  var bBuys = g("upg_battery_buys");
+  var sBuys = g("upg_scanner_buys");
+  var cBuys = g("upg_cargo_buys");
+  var coreBuys = dBuys + bBuys + sBuys + cBuys;
+  var totalBuys = g("upg_total_buys");
+  if (totalBuys < coreBuys || totalBuys > coreBuys + 1) {
+    return { ok: false, error: "upgrade_buy_count_mismatch" };
+  }
+  var hasFinalModule = totalBuys === coreBuys + 1;
+  if (hasFinalModule && coreBuys !== 12) {
+    return { ok: false, error: "final_module_requires_all_core_max" };
+  }
+  var expectedSpent =
+    cumulativeBreachUpgradeCost_(BREACH_UPGRADE_COSTS.drill, dBuys) +
+    cumulativeBreachUpgradeCost_(BREACH_UPGRADE_COSTS.battery, bBuys) +
+    cumulativeBreachUpgradeCost_(BREACH_UPGRADE_COSTS.scanner, sBuys) +
+    cumulativeBreachUpgradeCost_(BREACH_UPGRADE_COSTS.cargo, cBuys) +
+    (hasFinalModule ? BREACH_UPGRADE_COSTS.finalModule : 0);
+  if (g("sigs_spent") !== expectedSpent) {
+    return { ok: false, error: "sigs_spent_upgrade_cost_mismatch" };
+  }
+  if (g("upg_drill_max") !== (dBuys === 3 ? 1 : 0)) return { ok: false, error: "drill_max_flag_mismatch" };
+  if (g("upg_battery_max") !== (bBuys === 3 ? 1 : 0)) return { ok: false, error: "battery_max_flag_mismatch" };
+  if (g("upg_scanner_max") !== (sBuys === 3 ? 1 : 0)) return { ok: false, error: "scanner_max_flag_mismatch" };
+  if (g("upg_cargo_max") !== (cBuys === 3 ? 1 : 0)) return { ok: false, error: "cargo_max_flag_mismatch" };
+  if (g("upg_all_core_max") !== (coreBuys === 12 ? 1 : 0)) return { ok: false, error: "all_core_max_flag_mismatch" };
+
+  // 5. Depth monotonicity & outcome prerequisites
+  if (g("depth_gateway") > g("depth_l3") || g("depth_l3") > g("depth_l2") || g("depth_l2") > g("depth_l1")) {
+    return { ok: false, error: "depth_milestone_non_monotonic" };
+  }
+  if (g("outcome_standard") === 1 || g("outcome_anomalous") === 1) {
+    if (g("depth_gateway") !== 1 || g("upg_drill_max") !== 1) {
+      return { ok: false, error: "completion_requires_gateway_and_drill_max" };
+    }
+  }
+  if (g("outcome_anomalous") === 1) {
+    if (g("upg_all_core_max") !== 1 || !hasFinalModule) {
+      return { ok: false, error: "anomalous_outcome_requires_full_engineering" };
+    }
+  }
+
+  return { ok: true, clean: clean };
+}
+
+function sanitizeBreachCountMap_(rawObj) {
+  var clean = Object.create(null);
+  if (!rawObj || typeof rawObj !== "object" || Array.isArray(rawObj)) {
+    return clean;
+  }
+  var keys = Object.keys(rawObj);
+  for (var i = 0; i < keys.length; i++) {
+    var k = keys[i];
+    if (isAllowedBreachMetric_(k)) {
+      var n = Number(rawObj[k]);
+      if (isFinite(n) && n > 0) {
+        clean[k] = Math.floor(n);
+      }
+    }
+  }
+  return clean;
 }
 
 function jsonResponse_(obj) {
@@ -239,6 +411,24 @@ function buildLiveSnapshotPayload_() {
       else interest[code] = val;
     }
   }
+  // Privacy anti-differencing: live snapshot exposes ONLY broad safe Breach overview counters
+  // (never detailed 35-metric gameplay distributions, which publish only in >=5-run weekly archives).
+  var rawBreach = props.getProperty(PREFIX_BBUF + weekStartUtc);
+  var breachLive = { runs_submitted: 0, runs_resolved: 0 };
+  if (rawBreach) {
+    try {
+      var bCounts = sanitizeBreachCountMap_(JSON.parse(rawBreach));
+      var rSub = HAS_OWN.call(bCounts, "runs_submitted") ? bCounts.runs_submitted : 0;
+      var rRes =
+        (HAS_OWN.call(bCounts, "outcome_standard") ? bCounts.outcome_standard : 0) +
+        (HAS_OWN.call(bCounts, "outcome_anomalous") ? bCounts.outcome_anomalous : 0) +
+        (HAS_OWN.call(bCounts, "outcome_deadlock") ? bCounts.outcome_deadlock : 0) +
+        (HAS_OWN.call(bCounts, "outcome_abandoned") ? bCounts.outcome_abandoned : 0);
+      breachLive = { runs_submitted: rSub, runs_resolved: rRes };
+    } catch (bErr) {
+      breachLive = { runs_submitted: 0, runs_resolved: 0 };
+    }
+  }
   return {
     ok: true,
     schema_version: SCHEMA_VERSION,
@@ -247,6 +437,7 @@ function buildLiveSnapshotPayload_() {
     updated_at_utc: now.toISOString(),
     interest: interest,
     discovery: discovery,
+    breach_live: breachLive,
     time_buckets: readRollingBuckets_(props)
   };
 }
@@ -315,7 +506,8 @@ function doPost(e) {
     ? e.postData.contents
     : "";
 
-  if (!rawBody.length || rawBody.length > MAX_ADMIN_PAYLOAD_BYTES) {
+  var maxBodyBytes = Math.max(MAX_ADMIN_PAYLOAD_BYTES, MAX_BREACH_PAYLOAD_BYTES);
+  if (!rawBody.length || rawBody.length > maxBodyBytes) {
     return jsonResponse_({ ok: false, error: "invalid_request" });
   }
 
@@ -332,7 +524,18 @@ function doPost(e) {
 
   // Authenticated control operations (GitHub Actions Pull / Freeze / Ack)
   if (HAS_OWN.call(parsed, "op") && typeof parsed.op === "string") {
+    if (rawBody.length > MAX_ADMIN_PAYLOAD_BYTES) {
+      return jsonResponse_({ ok: false, error: "payload_too_large" });
+    }
     return handleControlRequest_(parsed);
+  }
+
+  // Optional Cathedral Breach terminal run summary (strict keys ["kind", "summary"])
+  if (HAS_OWN.call(parsed, "kind") && parsed.kind === "breach_summary") {
+    if (rawBody.length > MAX_BREACH_PAYLOAD_BYTES) {
+      return jsonResponse_({ ok: false, error: "payload_too_large" });
+    }
+    return handleBreachSummaryPost_(parsed);
   }
 
   // Public observation increment: strict <= 128 bytes, exact keys ["v", "m"]
@@ -394,6 +597,75 @@ function doPost(e) {
     var nowBucket = new Date();
     incrementRollingBucket_(props, KEY_HOURS_BUF, utcHourString_(nowBucket), MAX_HOUR_BUCKETS);
     incrementRollingBucket_(props, KEY_DAYS_BUF, utcDateString_(nowBucket), MAX_DAY_BUCKETS);
+    invalidateLiveCache_();
+    return jsonResponse_({ ok: true });
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+/**
+ * Handles optional anonymous Cathedral Breach terminal run summaries.
+ * Strictly validates exact keys ["kind", "summary"], 35-metric allowlist, WASM-derived bounds,
+ * and mathematical conservation rules before incrementing weekly aggregate `bbuf_<Monday-YYYY-MM-DD>`.
+ */
+function handleBreachSummaryPost_(parsed) {
+  var topKeys = Object.keys(parsed);
+  if (topKeys.length !== 2 || topKeys.indexOf("kind") === -1 || topKeys.indexOf("summary") === -1) {
+    return jsonResponse_({ ok: false, error: "unexpected_fields" });
+  }
+  var check = validateBreachRunSummary_(parsed.summary);
+  if (!check.ok) {
+    return jsonResponse_({ ok: false, error: check.error });
+  }
+  var cleanSummary = check.clean;
+
+  var lock = LockService.getScriptLock();
+  if (!lock.tryLock(LOCK_TIMEOUT_MS)) {
+    return jsonResponse_({ ok: false, error: "busy" });
+  }
+
+  try {
+    if (!checkBestEffortRateLimit_()) {
+      return jsonResponse_({ ok: false, error: "rate_limited" });
+    }
+
+    var props = PropertiesService.getScriptProperties();
+    var weekStartUtc = getCurrentWeekStartUtc_(new Date());
+    var bbufKey = PREFIX_BBUF + weekStartUtc;
+    var existingRaw = props.getProperty(bbufKey);
+    var weekBreach = Object.create(null);
+
+    if (existingRaw) {
+      try {
+        weekBreach = sanitizeBreachCountMap_(JSON.parse(existingRaw));
+      } catch (parseErr) {
+        weekBreach = Object.create(null);
+      }
+    } else {
+      var allProps = props.getProperties();
+      if (estimateStoreBytes_(allProps) >= MAX_INGEST_STORE_BYTES) {
+        return jsonResponse_({ ok: false, error: "storage_full" });
+      }
+    }
+
+    var sKeys = Object.keys(cleanSummary);
+    for (var i = 0; i < sKeys.length; i++) {
+      var code = sKeys[i];
+      var delta = cleanSummary[code];
+      if (delta <= 0) continue;
+      var cur = HAS_OWN.call(weekBreach, code) ? Number(weekBreach[code]) : 0;
+      if (cur + delta > MAX_WEEKLY_BREACH_METRIC_COUNT) {
+        return jsonResponse_({ ok: false, error: "weekly_cap_reached" });
+      }
+      weekBreach[code] = cur + delta;
+    }
+
+    var serialized = JSON.stringify(weekBreach);
+    if (serialized.length > MAX_PROPERTY_BYTES) {
+      return jsonResponse_({ ok: false, error: "property_limit" });
+    }
+    props.setProperty(bbufKey, serialized);
     invalidateLiveCache_();
     return jsonResponse_({ ok: true });
   } finally {
@@ -474,37 +746,56 @@ function freezeAndExportLocked_(props, nowDate) {
 
   // 2. Crash-between-write-and-delete recovery:
   // If a previous freeze wrote batch_<id> for a completed week and crashed before deleting
-  // wbuf_<weekStart>, clean up the leftover wbuf_<weekStart> so it can never be frozen twice.
-  var completedWeekKeys = [];
+  // wbuf_<weekStart> or bbuf_<weekStart>, clean up leftover buffers so they can never be frozen twice.
+  var completedWeekSet = Object.create(null);
   for (var j = 0; j < keys.length; j++) {
-    if (keys[j].indexOf(PREFIX_WBUF) === 0) {
-      var wkStr = keys[j].slice(PREFIX_WBUF.length);
-      if (isValidMondayIsoDate_(wkStr) && wkStr < currentWeekStartUtc) {
-        if (HAS_OWN.call(alreadyFrozenWeeks, wkStr)) {
-          props.deleteProperty(keys[j]);
-          delete allProps[keys[j]];
-        } else {
-          completedWeekKeys.push(keys[j]);
-        }
+    var kName = keys[j];
+    var wkStr = null;
+    if (kName.indexOf(PREFIX_WBUF) === 0) {
+      wkStr = kName.slice(PREFIX_WBUF.length);
+    } else if (kName.indexOf(PREFIX_BBUF) === 0) {
+      wkStr = kName.slice(PREFIX_BBUF.length);
+    }
+    if (wkStr && isValidMondayIsoDate_(wkStr) && wkStr < currentWeekStartUtc) {
+      if (HAS_OWN.call(alreadyFrozenWeeks, wkStr)) {
+        props.deleteProperty(kName);
+        delete allProps[kName];
+      } else {
+        completedWeekSet[wkStr] = true;
       }
     }
   }
+  var completedWeeks = Object.keys(completedWeekSet).sort();
 
   // 3. Freeze each remaining completed UTC week as ONE atomic, indivisible 1-week batch
   var storageWarning = null;
   var currentStoreBytes = estimateStoreBytes_(allProps);
 
-  for (var k = 0; k < completedWeekKeys.length; k++) {
-    var wkKey = completedWeekKeys[k];
-    var weekStart = wkKey.slice(PREFIX_WBUF.length);
-    var parsedCounts;
-    try {
-      parsedCounts = sanitizeCountMap_(JSON.parse(allProps[wkKey]));
-    } catch (e2) {
-      parsedCounts = Object.create(null);
+  for (var k = 0; k < completedWeeks.length; k++) {
+    var weekStart = completedWeeks[k];
+    var wkKey = PREFIX_WBUF + weekStart;
+    var bbufKey = PREFIX_BBUF + weekStart;
+    var parsedCounts = Object.create(null);
+    if (HAS_OWN.call(allProps, wkKey)) {
+      try {
+        parsedCounts = sanitizeCountMap_(JSON.parse(allProps[wkKey]));
+      } catch (e2) {
+        parsedCounts = Object.create(null);
+      }
+    }
+    var parsedBreach = null;
+    if (HAS_OWN.call(allProps, bbufKey)) {
+      try {
+        var cleanBreach = sanitizeBreachCountMap_(JSON.parse(allProps[bbufKey]));
+        if (Object.keys(cleanBreach).length > 0) {
+          parsedBreach = cleanBreach;
+        }
+      } catch (e3) {
+        parsedBreach = null;
+      }
     }
 
-    var committed = tryCommitWeeklyBatch_(props, weekStart, parsedCounts, wkKey, currentStoreBytes, allProps);
+    var committed = tryCommitWeeklyBatch_(props, weekStart, parsedCounts, parsedBreach, wkKey, bbufKey, currentStoreBytes, allProps);
     if (!committed.ok) {
       storageWarning = committed.error;
       break;
@@ -530,7 +821,7 @@ function freezeAndExportLocked_(props, nowDate) {
   return jsonResponse_(response);
 }
 
-function tryCommitWeeklyBatch_(props, weekStart, countsMap, wkKey, currentStoreBytes, allProps) {
+function tryCommitWeeklyBatch_(props, weekStart, countsMap, breachMap, wkKey, bbufKey, currentStoreBytes, allProps) {
   // Opaque batch ID (no day/second freeze timestamp embedded)
   var batchId = "b_" + Utilities.getUuid().replace(/-/g, "");
   var batchObj = {
@@ -540,6 +831,9 @@ function tryCommitWeeklyBatch_(props, weekStart, countsMap, wkKey, currentStoreB
     complete_week: true,
     counts: countsMap
   };
+  if (breachMap && Object.keys(breachMap).length > 0) {
+    batchObj.breach_counts = breachMap;
+  }
   var batchKey = PREFIX_BATCH + batchId;
   var serialized = JSON.stringify(batchObj);
 
@@ -558,9 +852,17 @@ function tryCommitWeeklyBatch_(props, weekStart, countsMap, wkKey, currentStoreB
     return { ok: false, error: "storage_write_failed" };
   }
 
-  var freedBytes = wkKey.length + String(allProps[wkKey] || "").length;
-  props.deleteProperty(wkKey);
-  delete allProps[wkKey];
+  var freedBytes = 0;
+  if (HAS_OWN.call(allProps, wkKey)) {
+    freedBytes += wkKey.length + String(allProps[wkKey] || "").length;
+    props.deleteProperty(wkKey);
+    delete allProps[wkKey];
+  }
+  if (HAS_OWN.call(allProps, bbufKey)) {
+    freedBytes += bbufKey.length + String(allProps[bbufKey] || "").length;
+    props.deleteProperty(bbufKey);
+    delete allProps[bbufKey];
+  }
 
   return {
     ok: true,

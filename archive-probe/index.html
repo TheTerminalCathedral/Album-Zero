@@ -244,7 +244,14 @@
           <span>Skip Boot Sequence on Launch</span>
           <input type="checkbox" id="opt-skip-boot" />
         </label>
+        <label class="setting-row">
+          <span>Anonymous Gameplay Stats (Optional, OFF by default)</span>
+          <input type="checkbox" id="opt-breach-stats" />
+        </label>
       </div>
+      <p class="modal-note" id="breach-stats-disclosure">
+        Optional: submits one anonymous run-end summary (counts only, zero IDs or movement logs) to the Public Observation Ledger. Applies only to runs started after opting in; turning OFF discards unsent counters without touching your game save.
+      </p>
       <div class="modal-actions-col">
         <button type="button" class="btn-chip" id="btn-replay-boot">REPLAY BOOT SEQUENCE</button>
         <button type="button" class="btn-chip" id="btn-settings-controls">VIEW CONTROLS</button>
