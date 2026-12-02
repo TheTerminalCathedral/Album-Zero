@@ -45,7 +45,11 @@
 
   var enteredViaCrt = window.location.hash === "#crt-enter";
   var currentView = 0; // 01 WEBSITE ACTIVITY
+  var currentTimelineResolution = "auto";
   var currentLayout = null;
+  var qualityCtrl = null;
+  var diagOverlayEl = null;
+  var diagModeEnabled = Boolean(window.location && /(?:^\?|&)diag=1(?:&|$)/.test(window.location.search || ""));
   var currentSummary = null;
   var currentStatus = { state: "loading", synthetic: false, message: "Reading published observation ledger." };
   var archivedLedgerRaw = null;
@@ -75,35 +79,22 @@
     var vw = Math.max(300, window.innerWidth || 1024);
     var vh = Math.max(300, window.innerHeight || 768);
     var mode = Geo.selectGeometryMode(vw, vh, "auto");
-    var cssW, cssH;
-
-    if (mode === "portrait") {
-      cssW = Math.min(vw - 12, 520);
-      cssH = Math.min(vh - 12, Math.round(cssW * 1.48));
-      cssW = Math.max(280, Math.round(cssH / 1.48));
-    } else if (mode === "landscape") {
-      cssW = Math.min(vw - 12, 920);
-      cssH = Math.min(vh - 12, Math.round(cssW * 0.62));
-      cssW = Math.max(420, Math.round(cssH / 0.62));
-    } else {
-      var side = Math.min(vw - 24, vh - 24, 960);
-      cssW = Math.max(320, Math.round(side));
-      cssH = cssW;
-    }
-
-    return { vw: vw, vh: vh, mode: mode, cssW: cssW, cssH: cssH };
+    // Strictly square 1:1 stage across desktop, portrait, and landscape -> mathematically circular everywhere!
+    var pad = mode === "desktop" ? 24 : 8;
+    var side = Math.max(280, Math.round(Math.min(vw - pad, vh - pad, 960)));
+    return { vw: vw, vh: vh, mode: mode, cssW: side, cssH: side };
   }
 
   function applyCanvasSize(dims) {
     if (!canvasHostEl || !canvasEl) return;
     canvasHostEl.style.width = dims.cssW + "px";
     canvasHostEl.style.height = dims.cssH + "px";
-    var dpr = Math.min(2, window.devicePixelRatio || 1);
-    var pxW = Math.max(320, Math.round(dims.cssW * dpr));
-    var pxH = Math.max(320, Math.round(dims.cssH * dpr));
-    if (canvasEl.width !== pxW || canvasEl.height !== pxH) {
-      canvasEl.width = pxW;
-      canvasEl.height = pxH;
+    var maxDpr = qualityCtrl ? (qualityCtrl.getProfile().maxDpr || 2.0) : 2.0;
+    var dpr = Math.min(maxDpr, window.devicePixelRatio || 1);
+    var pxSide = Math.max(320, Math.round(dims.cssW * dpr));
+    if (canvasEl.width !== pxSide || canvasEl.height !== pxSide) {
+      canvasEl.width = pxSide;
+      canvasEl.height = pxSide;
     }
   }
 
@@ -141,21 +132,26 @@
   var lastBaked = null;
 
   function resolveQualityProfile(dims) {
-    var caps = Quality.probeRuntimeCapabilities(canvasEl, dims.vw, dims.vh);
-    var prof = Quality.selectInitialProfile(caps);
+    var caps = Quality.probeRuntimeCapabilities(canvasEl, dims.vw, dims.vh, window.devicePixelRatio || 1);
+    if (!qualityCtrl && typeof Quality.createQualityController === "function") {
+      qualityCtrl = Quality.createQualityController(caps);
+    }
+    var prof = qualityCtrl ? qualityCtrl.getProfile() : Quality.selectInitialProfile(caps);
     currentProfile = { caps: caps, profile: prof };
     return currentProfile;
   }
 
   function bakeAndRender(viewIndex, triggerDisruption, ox, oy, extraOpts) {
     if (!renderer || isTextFallbackOpen) return;
+    if (qualityCtrl && (!extraOpts || !extraOpts.quietInPlace)) {
+      qualityCtrl.applyPendingBetweenReconstructions();
+    }
     var dims = computeStageDimensions();
+    var q = resolveQualityProfile(dims);
     applyCanvasSize(dims);
-
-    var q = currentProfile || resolveQualityProfile(dims);
     var prof = q.profile;
     var baseRes = prof.bakedResolution || 768;
-    var budget = Math.min(renderer.maxParticles || prof.particleCount || 8000, prof.particleCount || 8000);
+    var budget = Math.min(renderer.maxParticles || prof.particleCount || 16000, prof.particleCount || 16000);
 
     var baked = Baker.bakeLedgerView(
       viewIndex,
@@ -165,7 +161,8 @@
       budget,
       dims.mode,
       dims.cssW,
-      dims.cssH
+      dims.cssH,
+      currentTimelineResolution
     );
 
     lastBaked = baked;
@@ -195,6 +192,12 @@
     if (!ctrl || isExiting) return;
     if (ctrl.action === "channel" && typeof ctrl.targetView === "number") {
       bakeAndRender(ctrl.targetView, true, ox != null ? ox : 0.5, oy != null ? oy : 0.5);
+    } else if (ctrl.action === "resolution" && ctrl.resolution) {
+      if (currentTimelineResolution !== ctrl.resolution) {
+        currentTimelineResolution = ctrl.resolution;
+        bakeAndRender(currentView, false, 0.5, 0.5, { quietInPlace: true });
+        announce("Timeline resolution set to " + ctrl.resolution + ".");
+      }
     } else if (ctrl.action === "href" && ctrl.href) {
       window.location.assign(ctrl.href);
     } else if (ctrl.action === "exit") {
@@ -393,10 +396,15 @@
     var physParams = Presets.getDefaultPhysical();
 
     var commonOpts = {
-      maxParticles: q.profile.particleCount || 8000,
+      maxParticles: q.profile.particleCount || 16000,
+      particleCount: q.profile.particleCount || 16000,
       artisticParams: beyondParams,
       physicalParams: physParams,
       reducedMotion: reducedMotion,
+      onFrame: function (f) {
+        if (qualityCtrl && f && Number.isFinite(f.rafMs)) qualityCtrl.recordFrameMs(f.rafMs);
+        updateDiagOverlay();
+      },
       onContextLost: function () {
         announce("Graphics context lost. Waiting to restore or switch to text view.");
       }
@@ -434,42 +442,108 @@
     return true;
   }
 
+  function syncSensorButtonUi() {
+    if (!btnSensors || !sensorCtrl) return;
+    var st = sensorCtrl.getState();
+    if (st === "ACTIVE") {
+      btnSensors.textContent = "MOTION: ON";
+      btnSensors.setAttribute("aria-pressed", "true");
+    } else if (st === "DENIED") {
+      btnSensors.textContent = "MOTION: DENIED";
+      btnSensors.setAttribute("aria-pressed", "false");
+    } else if (st === "UNSUPPORTED") {
+      btnSensors.textContent = "MOTION: N/A";
+      btnSensors.setAttribute("aria-pressed", "false");
+    } else {
+      btnSensors.textContent = "MOTION: OFF";
+      btnSensors.setAttribute("aria-pressed", "false");
+    }
+  }
+
   function initSensors() {
     if (!Sensors || !renderer) return;
+    function applyForces(forces) {
+      if (renderer && typeof renderer.setSensorForces === "function") {
+        renderer.setSensorForces(forces);
+      }
+      updateDiagOverlay();
+    }
     sensorCtrl = Sensors.createSensorController({
       reducedMotion: reducedMotion,
-      onForces: function (forces) {
-        if (renderer && typeof renderer.setSensorForces === "function") {
-          renderer.setSensorForces(forces);
-        }
-      },
-      onStateChange: function (st) {
-        if (btnSensors) {
-          btnSensors.textContent = st.active ? "TILT: ON" : "TILT: OFF";
-          btnSensors.setAttribute("aria-pressed", st.active ? "true" : "false");
-        }
-      }
+      onUpdate: applyForces,
+      onForces: applyForces
     });
     sensorCtrl.setInstrumentOpen(true);
 
-    // Only show discreet opt-in Tilt button on touch-capable devices with motion APIs
+    var caps = sensorCtrl.getCapability();
     var isTouchCapable = ("ontouchstart" in window) || (navigator.maxTouchPoints > 0);
-    if (btnSensors && isTouchCapable && !reducedMotion && sensorCtrl.getCapability().supported) {
+    if (btnSensors && isTouchCapable && !reducedMotion && caps.supported) {
       btnSensors.hidden = false;
+      syncSensorButtonUi();
+
+      // On Android / non-iOS browsers in a Secure Context where requestPermission() is not required,
+      // enable local motion sensors automatically (toggleable OFF anytime via MOTION button).
+      if (caps.isSecureContext && !caps.requiresPermission) {
+        sensorCtrl.requestAndEnable().then(function () {
+          syncSensorButtonUi();
+          updateDiagOverlay();
+        });
+      }
+
       btnSensors.addEventListener("click", function () {
         if (sensorCtrl.getState() === "ACTIVE") {
           sensorCtrl.disable();
-          btnSensors.textContent = "TILT: OFF";
-          btnSensors.setAttribute("aria-pressed", "false");
+          syncSensorButtonUi();
+          updateDiagOverlay();
         } else {
-          sensorCtrl.requestAndEnable().then(function (res) {
-            var activeNow = Boolean(res && res.ok);
-            btnSensors.textContent = activeNow ? "TILT: ON" : "TILT: OFF";
-            btnSensors.setAttribute("aria-pressed", activeNow ? "true" : "false");
+          sensorCtrl.requestAndEnable().then(function () {
+            syncSensorButtonUi();
+            updateDiagOverlay();
           });
         }
       });
     }
+  }
+
+  function getDiagnostics() {
+    var prof = qualityCtrl ? qualityCtrl.getProfile() : (currentProfile ? currentProfile.profile : null);
+    var metrics = qualityCtrl && typeof qualityCtrl.getMetrics === "function" ? qualityCtrl.getMetrics() : null;
+    return {
+      backend: rendererKind,
+      qualityTier: prof ? prof.id : "unknown",
+      particleBudget: prof ? prof.particleCount : 0,
+      activeParticles: lastBaked ? lastBaked.activeCount : 0,
+      cellSize: lastBaked ? lastBaked.cellSize : 0,
+      bakedSize: lastBaked ? (lastBaked.width + "x" + lastBaked.height) : "none",
+      canvasPx: canvasEl ? (canvasEl.width + "x" + canvasEl.height) : "none",
+      dpr: window.devicePixelRatio || 1,
+      geometryMode: lastBaked ? lastBaked.geometryMode : "unknown",
+      timelineResolution: currentTimelineResolution,
+      frameMetrics: metrics,
+      sensorState: sensorCtrl ? sensorCtrl.getState() : "NONE",
+      sensorForces: sensorCtrl ? sensorCtrl.getBoundedForces() : null,
+      liveStats: Object.assign({}, liveStats)
+    };
+  }
+
+  function updateDiagOverlay() {
+    if (!diagModeEnabled || typeof document === "undefined" || !document.body) return;
+    if (!diagOverlayEl) {
+      diagOverlayEl = document.createElement("div");
+      diagOverlayEl.id = "v7-local-diag";
+      diagOverlayEl.style.cssText =
+        "position:fixed;left:8px;bottom:8px;z-index:40;pointer-events:none;font-family:Consolas,monospace;" +
+        "font-size:10px;line-height:1.45;color:#E4F4FF;background:rgba(5,8,12,0.82);border:1px solid rgba(131,184,215,0.3);" +
+        "padding:6px 8px;border-radius:3px;max-width:92vw;white-space:pre-wrap;";
+      document.body.appendChild(diagOverlayEl);
+    }
+    var d = getDiagnostics();
+    var p90 = d.frameMetrics && d.frameMetrics.p90Ms != null ? (d.frameMetrics.p90Ms + "ms") : "-";
+    var tilt = d.sensorForces ? (d.sensorForces.tiltX.toFixed(2) + "," + d.sensorForces.tiltY.toFixed(2)) : "0,0";
+    diagOverlayEl.textContent =
+      "BACKEND: " + d.backend + " | TIER: " + d.qualityTier.toUpperCase() + " (" + d.activeParticles + "/" + d.particleBudget + ")\n" +
+      "CELL: " + d.cellSize + "px | BAKE: " + d.bakedSize + " | CANVAS: " + d.canvasPx + " | DPR: " + d.dpr + "\n" +
+      "FRAME p90: " + p90 + " | MOTION: " + d.sensorState + " (" + tilt + ") | SCALE: " + d.timelineResolution.toUpperCase();
   }
 
   function bindCanvasInteractions() {
@@ -819,6 +893,12 @@
     getCurrentLayout: function () { return currentLayout; },
     getLastBaked: function () { return lastBaked; },
     getLiveStats: function () { return Object.assign({}, liveStats); },
+    getDiagnostics: getDiagnostics,
+    getTimelineResolution: function () { return currentTimelineResolution; },
+    setTimelineResolution: function (res) {
+      currentTimelineResolution = res || "auto";
+      bakeAndRender(currentView, false, 0.5, 0.5, { quietInPlace: true });
+    },
     pollLiveSnapshotOnce: pollLiveSnapshotOnce,
     isTextFallbackOpen: function () { return isTextFallbackOpen; },
     navigateToChannel: function (viewIdx) { bakeAndRender(viewIdx, true, 0.5, 0.5); },

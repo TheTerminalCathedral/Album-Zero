@@ -336,7 +336,7 @@
     // Restrained directional metallic sheen from device tilt (strictly on materialized pixels only!)
     float tiltMag = length(u_tiltLight);
     if (tiltMag > 0.005 && inReveal > 0.5 && inTex.a > 0.1) {
-      float sheen = clamp(dot(v_uv - vec2(0.5), u_tiltLight) * 0.22, -0.06, 0.08);
+      float sheen = clamp(dot(v_uv - vec2(0.5), u_tiltLight) * 0.34, -0.10, 0.14);
       inCol = clamp(inCol + vec3(0.95, 0.86, 0.68) * max(0.0, sheen) + vec3(0.51, 0.72, 0.84) * max(0.0, -sheen), vec3(0.0), vec3(1.0));
     }
     col = mix(col, inCol, inTex.a * inReveal);
@@ -1069,7 +1069,7 @@
         gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
         gl.useProgram(drawProg);
         gl.uniform1f(gl.getUniformLocation(drawProg, "u_energy"), energy);
-        var basePtSz = Math.max(2.0, Math.min(5.0, Math.round((canvas.width / inTexW) * cellSize)));
+        var basePtSz = Math.max(2.0, Math.min(7.5, Math.round((canvas.width / inTexW) * cellSize)));
         gl.uniform1f(gl.getUniformLocation(drawProg, "u_pointSize"), basePtSz * params.clusterScale);
         gl.uniform1f(gl.getUniformLocation(drawProg, "u_rgbSeparation"), params.rgbSeparation);
         gl.uniform1f(gl.getUniformLocation(drawProg, "u_rgbPersistence"), params.rgbPersistence);
@@ -1297,10 +1297,28 @@
       },
       setSensorForces: function (f) {
         if (!f) return;
+        var prevTiltX = sensorState.tiltX;
+        var prevTiltY = sensorState.tiltY;
         sensorState.tiltX = Number(f.tiltX) || 0;
         sensorState.tiltY = Number(f.tiltY) || 0;
         sensorState.inertiaX = Number(f.inertiaX) || 0;
         sensorState.inertiaY = Number(f.inertiaY) || 0;
+
+        var inertiaMag = Math.hypot(sensorState.inertiaX, sensorState.inertiaY);
+        var tiltDelta = Math.hypot(sensorState.tiltX - prevTiltX, sensorState.tiltY - prevTiltY);
+        // Enjoyable bounded physical shimmer on noticeable wrist motion/tilt change, then returns to SLEEPING
+        if (isSleeping && !reducedMotion && !contextLost && !destroyed && !hidden && !stepMode && (inertiaMag > 0.22 || tiltDelta > 0.16)) {
+          var impX = Math.max(0.15, Math.min(0.85, 0.5 + sensorState.tiltX * 0.30));
+          var impY = Math.max(0.15, Math.min(0.85, 0.5 + sensorState.tiltY * 0.30));
+          touchPos = [impX, impY];
+          touchImpulseAmt = Math.min(0.95, Math.max(0.28, (inertiaMag + tiltDelta) * 0.85));
+          isComplete = false;
+          activeElapsed = 0;
+          clearPendingQueries();
+          wake();
+          return;
+        }
+
         // Event-driven settled tilt illumination refresh (no continuous animation loop!)
         if (isSleeping && !reducedMotion && !contextLost && !destroyed && !hidden && physParams.tiltIllumination > 0.01) {
           renderOnce(0.016, false);

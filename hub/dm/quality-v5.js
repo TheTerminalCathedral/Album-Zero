@@ -1,68 +1,97 @@
 /**
- * Digital Matter Laboratory V5 — Capability & Performance-Driven Adaptive Quality Controller
+ * Digital Matter Engine — Capability & Performance-Driven Adaptive Quality Controller
  *
- * Strictly separates rendering quality from artistic direction.
- * Uses bounded local frame-interval hysteresis (changes quality ONLY between reconstructions).
+ * Supports four quality levels across BOTH desktop and mobile:
+ *   - low    (5,000 particles / 640px / DPR <= 1.5)
+ *   - medium (10,000 particles / 768px / DPR <= 1.75)
+ *   - high   (16,000 particles / 1024px / DPR <= 2.0)
+ *   - ultra  (24,000 particles / 1024px / DPR <= 2.5)
+ *
+ * NEVER classifies a device as low-performance merely because it is a smartphone
+ * or has a narrow CSS viewport. Selects initial tier from actual WebGL2 GPU
+ * capabilities (maxTextureSize, physical pixel resolution, WebGL2 availability)
+ * and dynamically adapts ONLY from measured local frame times (`rafMs`) between
+ * reconstructions with hysteresis.
+ *
  * Zero device fingerprinting, zero persistent storage, zero network transmission.
  */
 (function (root) {
   "use strict";
 
   var PROFILES = {
-    "high-desktop": {
-      id: "high-desktop",
-      label: "High Desktop (16k / 1024px)",
+    "ultra": {
+      id: "ultra",
+      label: "Ultra (24k / 1024px)",
+      particleCount: 24000,
+      bakedResolution: 1024,
+      maxDpr: 2.5
+    },
+    "high": {
+      id: "high",
+      label: "High (16k / 1024px)",
       particleCount: 16000,
       bakedResolution: 1024,
       maxDpr: 2.0
     },
-    "intermediate": {
-      id: "intermediate",
-      label: "Intermediate (8k / 768px)",
-      particleCount: 8000,
+    "medium": {
+      id: "medium",
+      label: "Medium (10k / 768px)",
+      particleCount: 10000,
       bakedResolution: 768,
       maxDpr: 1.75
     },
-    "compact-mobile": {
-      id: "compact-mobile",
-      label: "Compact / Mobile (4k / 640px)",
-      particleCount: 4000,
+    "low": {
+      id: "low",
+      label: "Low (5k / 640px)",
+      particleCount: 5000,
       bakedResolution: 640,
       maxDpr: 1.5
     }
   };
 
-  var TIER_ORDER = ["compact-mobile", "intermediate", "high-desktop"];
+  // Backwards-compatible aliases for preserved V5 tests
+  PROFILES["high-desktop"] = PROFILES["high"];
+  PROFILES["intermediate"] = PROFILES["medium"];
+  PROFILES["compact-mobile"] = PROFILES["low"];
+
+  var TIER_ORDER = ["low", "medium", "high", "ultra"];
 
   function selectInitialProfile(caps) {
     var c = caps || {};
     if (c.hasWebGL2 === false) {
-      return Object.assign({}, PROFILES["compact-mobile"], {
-        particleCount: Math.min(4000, c.maxParticles || 4000),
+      return Object.assign({}, PROFILES["low"], {
+        particleCount: Math.min(5000, c.maxParticles || 5000),
         bakedResolution: 512,
         reason: "WebGL2 unavailable (Canvas 2D fallback budget)"
       });
     }
-    var minDim = Math.min(c.viewportWidth || 1280, c.viewportHeight || 800);
     var maxTex = c.maxTextureSize || 4096;
-    if (maxTex < 2048 || minDim < 520) {
-      return Object.assign({}, PROFILES["compact-mobile"], {
-        reason: "Compact viewport or texture limit"
+    var dpr = Math.max(1, Number(c.dpr) || 1);
+    var physMin = Math.min((c.viewportWidth || 1280) * dpr, (c.viewportHeight || 800) * dpr);
+
+    if (maxTex < 2048) {
+      return Object.assign({}, PROFILES["low"], {
+        reason: "Constrained GPU texture limit (<2048)"
       });
     }
-    if (minDim < 780) {
-      return Object.assign({}, PROFILES["intermediate"], {
-        reason: "Intermediate viewport dimensions"
+    if (maxTex < 4096 || physMin < 540) {
+      return Object.assign({}, PROFILES["medium"], {
+        reason: "Moderate GPU texture or physical pixel limit"
       });
     }
-    return Object.assign({}, PROFILES["high-desktop"], {
-      reason: "Desktop WebGL2 capability"
+    if (maxTex >= 8192 && (dpr >= 2.0 || physMin >= 960)) {
+      return Object.assign({}, PROFILES["ultra"], {
+        reason: "High-capability WebGL2 GPU (maxTex >= 8192)"
+      });
+    }
+    return Object.assign({}, PROFILES["high"], {
+      reason: "Capable WebGL2 GPU"
     });
   }
 
   function createQualityController(initialCaps) {
     var current = selectInitialProfile(initialCaps);
-    var manualOverride = null; // null = auto, or profile id
+    var manualOverride = null;
     var frameSamples = [];
     var slowStreaks = 0;
     var fastStreaks = 0;
@@ -77,17 +106,17 @@
       var sorted = frameSamples.slice().sort(function (a, b) { return a - b; });
       var p90 = sorted[Math.floor(sorted.length * 0.90)];
       var idx = TIER_ORDER.indexOf(current.id);
+      if (idx < 0) idx = 2;
 
-      // Hysteresis: require sustained slow p90 (> 34 ms) to step down,
-      // or sustained fast p90 (< 18.5 ms) to step up, applied ONLY between reconstructions.
-      if (p90 > 34.0 && idx > 0) {
+      // Thermal & frame-rate hysteresis: step down if p90 > 30ms, step up if p90 < 17ms
+      if (p90 > 30.0 && idx > 0) {
         slowStreaks += 1;
         fastStreaks = 0;
         if (slowStreaks >= 12) {
           pendingProfileId = TIER_ORDER[idx - 1];
           slowStreaks = 0;
         }
-      } else if (p90 < 18.5 && idx < TIER_ORDER.length - 1) {
+      } else if (p90 < 17.0 && idx < TIER_ORDER.length - 1) {
         fastStreaks += 1;
         slowStreaks = 0;
         if (fastStreaks >= 30) {
@@ -102,7 +131,7 @@
 
     function applyPendingBetweenReconstructions() {
       if (manualOverride || !pendingProfileId || pendingProfileId === current.id) return false;
-      current = Object.assign({}, PROFILES[pendingProfileId], { reason: "Hysteresis adaptation between reconstructions" });
+      current = Object.assign({}, PROFILES[pendingProfileId], { reason: "Measured frame-time adaptation between reconstructions" });
       pendingProfileId = null;
       frameSamples = [];
       return true;
@@ -115,16 +144,27 @@
         return current;
       }
       if (PROFILES[profileIdOrNull]) {
-        manualOverride = profileIdOrNull;
+        manualOverride = PROFILES[profileIdOrNull].id;
         pendingProfileId = null;
         current = Object.assign({}, PROFILES[profileIdOrNull], { reason: "Manual override" });
       }
       return current;
     }
 
+    function getMetrics() {
+      if (!frameSamples.length) return { samples: 0, p50Ms: null, p90Ms: null };
+      var sorted = frameSamples.slice().sort(function (a, b) { return a - b; });
+      return {
+        samples: sorted.length,
+        p50Ms: Math.round(sorted[Math.floor(sorted.length * 0.50)] * 10) / 10,
+        p90Ms: Math.round(sorted[Math.floor(sorted.length * 0.90)] * 10) / 10
+      };
+    }
+
     return {
       getProfile: function () { return Object.assign({}, current); },
       getPendingProfileId: function () { return pendingProfileId; },
+      getMetrics: getMetrics,
       recordFrameMs: recordFrameMs,
       applyPendingBetweenReconstructions: applyPendingBetweenReconstructions,
       setManualProfile: setManualProfile,
@@ -132,7 +172,7 @@
     };
   }
 
-  function probeRuntimeCapabilities(canvas, viewportWidth, viewportHeight) {
+  function probeRuntimeCapabilities(canvas, viewportWidth, viewportHeight, dpr) {
     var hasWebGL2 = false;
     var maxTextureSize = 0;
     try {
@@ -148,9 +188,11 @@
     } catch (_err) {
       hasWebGL2 = false;
     }
+    var resolvedDpr = Number(dpr) || (typeof window !== "undefined" && window.devicePixelRatio) || 1;
     return {
       hasWebGL2: hasWebGL2,
       maxTextureSize: maxTextureSize,
+      dpr: resolvedDpr,
       viewportWidth: viewportWidth || 1280,
       viewportHeight: viewportHeight || 800
     };
@@ -158,6 +200,7 @@
 
   root.DigitalMatterQualityV5 = {
     PROFILES: PROFILES,
+    TIER_ORDER: TIER_ORDER,
     probeRuntimeCapabilities: probeRuntimeCapabilities,
     selectInitialProfile: selectInitialProfile,
     createQualityController: createQualityController

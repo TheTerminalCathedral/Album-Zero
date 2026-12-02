@@ -94,88 +94,98 @@
     return "desktop";
   }
 
-  function buildPhysicalLayout(viewIndex, geometryMode, cssWidth, cssHeight) {
+  var TIMELINE_RESOLUTIONS = [
+    { id: "res-auto",   resolution: "auto",   lines: ["AUTO"],  ariaLabel: "Automatic timeline resolution" },
+    { id: "res-hours",  resolution: "hours",  lines: ["HOUR"],  ariaLabel: "Hourly timeline resolution" },
+    { id: "res-days",   resolution: "days",   lines: ["DAY"],   ariaLabel: "Daily timeline resolution" },
+    { id: "res-weeks",  resolution: "weeks",  lines: ["WEEK"],  ariaLabel: "Weekly timeline resolution" },
+    { id: "res-months", resolution: "months", lines: ["MONTH"], ariaLabel: "Monthly timeline resolution" }
+  ];
+
+  function buildPhysicalLayout(viewIndex, geometryMode, cssWidth, cssHeight, activeResolution) {
     var view = CHANNEL_VIEWS[viewIndex] || CHANNEL_VIEWS[0];
     var mode = selectGeometryMode(cssWidth, cssHeight, geometryMode);
     var ctrls = getControlsForView(viewIndex);
     var placed = [];
+    var isCompactTouch = (mode === "portrait" || mode === "landscape");
+    var isHistoryView = (viewIndex === 6);
 
-    if (mode === "desktop") {
-      if (ctrls.length === 8) {
-        // 8-channel Cathedral ring with 2 intentionally unassembled fictional sectors at bottom!
-        var stepDeg = 36;
-        var baseDeg = -162;
-        for (var k = 0; k < 8; k++) {
-          var a0 = baseDeg + k * stepDeg + 3;
-          var a1 = baseDeg + (k + 1) * stepDeg - 3;
-          var aMid = ((a0 + a1) * 0.5) * DEG;
-          var rMin = 0.270, rMax = 0.432, rMid = (rMin + rMax) * 0.5;
-          placed.push(Object.assign({}, ctrls[k], {
-            shape: "arc", coreCx: 0.5, coreCy: 0.5, rMin: rMin, rMax: rMax, aStartDeg: a0, aEndDeg: a1,
-            cx: 0.5 + Math.cos(aMid) * rMid, cy: 0.5 + Math.sin(aMid) * rMid
-          }));
-        }
-      } else {
-        // Approved V5 spacious 4-arc radial layout
-        var slots = [
-          { rMin: 0.264, rMax: 0.424, aStartDeg: -158, aEndDeg: -96 },
-          { rMin: 0.264, rMax: 0.424, aStartDeg: -84, aEndDeg: -22 },
-          { rMin: 0.264, rMax: 0.424, aStartDeg: 22, aEndDeg: 84 },
-          { rMin: 0.264, rMax: 0.424, aStartDeg: 96, aEndDeg: 158 }
-        ];
-        for (var i = 0; i < ctrls.length; i++) {
-          var s = slots[i % slots.length];
-          var am = ((s.aStartDeg + s.aEndDeg) * 0.5) * DEG;
-          var rm = (s.rMin + s.rMax) * 0.5;
-          placed.push(Object.assign({}, ctrls[i], {
-            shape: "arc", coreCx: 0.5, coreCy: 0.5, rMin: s.rMin, rMax: s.rMax, aStartDeg: s.aStartDeg, aEndDeg: s.aEndDeg,
-            cx: 0.5 + Math.cos(am) * rm, cy: 0.5 + Math.sin(am) * rm
-          }));
-        }
+    // Mathematically circular 1:1 Cathedral radial astrolabe across ALL viewports (desktop, portrait, landscape)!
+    // Zero oval distortion, zero downgrade to flat rectangular buttons on smartphones!
+    var coreCy = isHistoryView ? 0.468 : 0.5;
+    var coreR = isCompactTouch ? 0.232 : 0.236;
+    if (isHistoryView) coreR = isCompactTouch ? 0.222 : 0.226;
+
+    if (ctrls.length === 8) {
+      // 8-sector Cathedral ring with 2 intentionally unassembled fictional sectors
+      var stepDeg = 36;
+      var baseDeg = -162;
+      var rMin8 = isCompactTouch ? 0.264 : 0.270;
+      var rMax8 = isCompactTouch ? 0.444 : 0.432;
+      var rMid8 = (rMin8 + rMax8) * 0.5;
+      for (var k = 0; k < 8; k++) {
+        var a0 = baseDeg + k * stepDeg + 3;
+        var a1 = baseDeg + (k + 1) * stepDeg - 3;
+        var aMid = ((a0 + a1) * 0.5) * DEG;
+        placed.push(Object.assign({}, ctrls[k], {
+          shape: "arc", coreCx: 0.5, coreCy: coreCy, rMin: rMin8, rMax: rMax8, aStartDeg: a0, aEndDeg: a1,
+          cx: 0.5 + Math.cos(aMid) * rMid8, cy: coreCy + Math.sin(aMid) * rMid8
+        }));
       }
-      return { mode: "desktop", view: view, aspectRatio: 1.0, core: { cx: 0.5, cy: 0.5, r: 0.238 }, controls: placed };
-    }
-
-    if (mode === "portrait") {
-      var nonExit = ctrls.filter(function (c) { return !c.isExit; });
-      var exitCtrl = ctrls.filter(function (c) { return c.isExit; })[0];
-      var cols = 2;
-      var rows = Math.ceil(nonExit.length / cols);
-      var startY = 0.505;
-      var availH = 0.345;
-      var gapY = 0.018;
-      var plateH = Math.min(0.148, (availH - gapY * Math.max(0, rows - 1)) / Math.max(1, rows));
-      var padX = 0.06, gapX = 0.034;
-
-      for (var p = 0; p < nonExit.length; p++) {
-        var row = Math.floor(p / cols), col = p % cols;
-        var isLastOdd = (p === nonExit.length - 1 && nonExit.length % 2 === 1);
-        var w = isLastOdd ? (1 - padX * 2) : (1 - padX * 2 - gapX) * 0.5;
-        var x = isLastOdd ? padX : padX + col * (w + gapX);
-        var y = startY + row * (plateH + gapY);
-        placed.push(Object.assign({}, nonExit[p], { shape: "rect", x: x, y: y, w: w, h: plateH, cx: x + w * 0.5, cy: y + plateH * 0.5 }));
-      }
-      if (exitCtrl) {
-        placed.push(Object.assign({}, exitCtrl, { shape: "rect", x: padX, y: 0.872, w: 1 - padX * 2, h: 0.098, cx: 0.5, cy: 0.921 }));
-      }
-      return { mode: "portrait", view: view, aspectRatio: 0.5625, core: { cx: 0.5, cy: 0.252, r: 0.205 }, controls: placed };
-    }
-
-    // Landscape Smartphone / Wide Shallow Instrument
-    var leftC = [], rightC = [];
-    for (var l = 0; l < ctrls.length; l++) (l % 2 === 0 ? leftC : rightC).push(ctrls[l]);
-    function placeWing(list, wx, ww) {
-      var cnt = list.length, pad = 0.08, gap = 0.036;
-      var h = Math.min(0.26, (1 - pad * 2 - gap * Math.max(0, cnt - 1)) / Math.max(1, cnt));
-      var y0 = (1 - (h * cnt + gap * Math.max(0, cnt - 1))) * 0.5;
-      for (var j = 0; j < cnt; j++) {
-        var y = y0 + j * (h + gap);
-        placed.push(Object.assign({}, list[j], { shape: "rect", x: wx, y: y, w: ww, h: h, cx: wx + ww * 0.5, cy: y + h * 0.5 }));
+    } else {
+      // Approved V5 spacious 4-arc radial layout preserved on both desktop and mobile
+      var rMin4 = isHistoryView ? 0.254 : (isCompactTouch ? 0.258 : 0.264);
+      var rMax4 = isHistoryView ? 0.408 : (isCompactTouch ? 0.438 : 0.424);
+      var slots = [
+        { rMin: rMin4, rMax: rMax4, aStartDeg: -158, aEndDeg: -96 },
+        { rMin: rMin4, rMax: rMax4, aStartDeg: -84, aEndDeg: -22 },
+        { rMin: rMin4, rMax: rMax4, aStartDeg: 22, aEndDeg: 84 },
+        { rMin: rMin4, rMax: rMax4, aStartDeg: 96, aEndDeg: 158 }
+      ];
+      for (var i = 0; i < ctrls.length; i++) {
+        var s = slots[i % slots.length];
+        var am = ((s.aStartDeg + s.aEndDeg) * 0.5) * DEG;
+        var rm = (s.rMin + s.rMax) * 0.5;
+        placed.push(Object.assign({}, ctrls[i], {
+          shape: "arc", coreCx: 0.5, coreCy: coreCy, rMin: s.rMin, rMax: s.rMax, aStartDeg: s.aStartDeg, aEndDeg: s.aEndDeg,
+          cx: 0.5 + Math.cos(am) * rm, cy: coreCy + Math.sin(am) * rm
+        }));
       }
     }
-    placeWing(leftC, 0.032, 0.268);
-    placeWing(rightC, 0.700, 0.268);
-    return { mode: "landscape", view: view, aspectRatio: 1.7778, core: { cx: 0.5, cy: 0.5, r: 0.178 }, controls: placed };
+
+    // Channel 07 (Activity Over Time): 5 integrated mechanical Digital Matter resolution tabs (AUTO/HOUR/DAY/WEEK/MONTH)
+    if (isHistoryView) {
+      var curRes = activeResolution || "auto";
+      var padX = 0.06;
+      var gapX = 0.016;
+      var tabW = (1 - padX * 2 - gapX * 4) / 5;
+      var tabH = isCompactTouch ? 0.068 : 0.060;
+      var tabY = 0.916;
+      for (var t = 0; t < TIMELINE_RESOLUTIONS.length; t++) {
+        var tr = TIMELINE_RESOLUTIONS[t];
+        var tx = padX + t * (tabW + gapX);
+        var isActive = tr.resolution === curRes;
+        placed.push({
+          id: tr.id,
+          lines: tr.lines,
+          ariaLabel: tr.ariaLabel + (isActive ? " (selected)" : ""),
+          action: "resolution",
+          resolution: tr.resolution,
+          isActive: isActive,
+          isResolutionTab: true,
+          accent: isActive ? PALETTE.concordBright : PALETTE.gold,
+          shape: "rect",
+          x: tx,
+          y: tabY,
+          w: tabW,
+          h: tabH,
+          cx: tx + tabW * 0.5,
+          cy: tabY + tabH * 0.5
+        });
+      }
+    }
+
+    return { mode: mode, view: view, aspectRatio: 1.0, core: { cx: 0.5, cy: coreCy, r: coreR }, controls: placed };
   }
 
   function normDeg(d) { var a = d % 360; if (a > 180) a -= 360; if (a <= -180) a += 360; return a; }

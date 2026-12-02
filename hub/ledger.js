@@ -1291,10 +1291,15 @@
   }
 
   /**
-   * Automatically selects the most intuitive Activity Over Time scale based strictly
-   * on real available coverage (Hours -> Days -> Weeks -> Months). Never fabricates missing buckets.
+   * Selects Activity Over Time resolution:
+   *   - "auto" (default): automatically scales Hours -> Days -> Weeks -> Months from real coverage.
+   *   - Manual ("hours" | "days" | "weeks" | "months"): overrides AUTO without leaving Channel 07.
+   * Never fabricates missing history or converts unavailable buckets into zero activity.
    */
-  function selectActivityTimeline(summary, timeBuckets) {
+  function selectActivityTimeline(summary, timeBuckets, requestedScale) {
+    var req = (requestedScale === "hours" || requestedScale === "days" || requestedScale === "weeks" || requestedScale === "months")
+      ? requestedScale
+      : "auto";
     var months = (summary && Array.isArray(summary.monthlyTrend)) ? summary.monthlyTrend : [];
     var weeks = (summary && Array.isArray(summary.weeklyTrend)) ? summary.weeklyTrend : [];
     var hoursMap = (timeBuckets && timeBuckets.hours) ? timeBuckets.hours : {};
@@ -1302,66 +1307,79 @@
     var hourKeys = Object.keys(hoursMap).sort();
     var dayKeys = Object.keys(daysMap).sort();
 
-    if (months.length >= 6) {
+    function buildMonths() {
+      if (!months.length) {
+        return { scale: "months", requestedScale: req, manual: req !== "auto", unavailable: true, heading: "MONTHLY ACTIVITY", subtitle: "NO MONTHLY HISTORY YET", points: [] };
+      }
       var mSlice = months.slice(-12);
       return {
-        scale: "months",
+        scale: "months", requestedScale: req, manual: req !== "auto", unavailable: false,
         heading: "MONTHLY ACTIVITY",
-        subtitle: "LAST " + mSlice.length + " MONTHS",
+        subtitle: mSlice.length === 1 ? "1 MONTH RECORDED" : ("LAST " + mSlice.length + " MONTHS"),
         points: mSlice.map(function (m, idx) {
           return { key: m.month, shortLabel: m.month.slice(5), value: (m.interestKnown || 0) + (m.discoveryKnown || 0), isLatest: idx === mSlice.length - 1 };
         })
       };
     }
 
-    if (weeks.length >= 3) {
+    function buildWeeks() {
+      if (!weeks.length) {
+        return { scale: "weeks", requestedScale: req, manual: req !== "auto", unavailable: true, heading: "WEEKLY ACTIVITY", subtitle: "NO WEEKLY HISTORY YET", points: [] };
+      }
       var wSlice = weeks.slice(-12);
       return {
-        scale: "weeks",
+        scale: "weeks", requestedScale: req, manual: req !== "auto", unavailable: false,
         heading: "WEEKLY ACTIVITY",
-        subtitle: "LAST " + wSlice.length + " WEEKS",
+        subtitle: wSlice.length === 1 ? "1 WEEK RECORDED" : ("LAST " + wSlice.length + " WEEKS"),
         points: wSlice.map(function (w, idx) {
           return { key: w.week_start, shortLabel: w.week_start.slice(5), value: (w.interest_known_total || 0) + (w.discovery_known_total || 0), isLatest: idx === wSlice.length - 1 };
         })
       };
     }
 
-    if (dayKeys.length >= 2) {
+    function buildDays() {
+      if (!dayKeys.length) {
+        return { scale: "days", requestedScale: req, manual: req !== "auto", unavailable: true, heading: "DAILY ACTIVITY", subtitle: "NO DAILY DATA YET", points: [] };
+      }
       var dSlice = dayKeys.slice(-14);
       return {
-        scale: "days",
+        scale: "days", requestedScale: req, manual: req !== "auto", unavailable: false,
         heading: "DAILY ACTIVITY",
-        subtitle: "LAST " + dSlice.length + " DAYS (UTC)",
+        subtitle: dSlice.length === 1 ? "1 DAY (UTC)" : ("LAST " + dSlice.length + " DAYS (UTC)"),
         points: dSlice.map(function (dk, idx) {
           return { key: dk, shortLabel: dk.slice(5), value: daysMap[dk] || 0, isLatest: idx === dSlice.length - 1 };
         })
       };
     }
 
-    if (hourKeys.length >= 1) {
+    function buildHours() {
+      if (!hourKeys.length) {
+        return { scale: "hours", requestedScale: req, manual: req !== "auto", unavailable: true, heading: "HOURLY ACTIVITY", subtitle: "NO HOURLY DATA YET", points: [] };
+      }
       var hSlice = hourKeys.slice(-12);
       return {
-        scale: "hours",
+        scale: "hours", requestedScale: req, manual: req !== "auto", unavailable: false,
         heading: "HOURLY ACTIVITY",
-        subtitle: "LAST " + hSlice.length + (hSlice.length === 1 ? " HOUR (UTC)" : " HOURS (UTC)"),
+        subtitle: hSlice.length === 1 ? "LAST 1 HOUR (UTC)" : ("LAST " + hSlice.length + " HOURS (UTC)"),
         points: hSlice.map(function (hk, idx) {
           return { key: hk, shortLabel: hk.slice(11) + "H", value: hoursMap[hk] || 0, isLatest: idx === hSlice.length - 1 };
         })
       };
     }
 
-    if (weeks.length >= 1) {
-      return {
-        scale: "weeks",
-        heading: "WEEKLY ACTIVITY",
-        subtitle: weeks.length === 1 ? "1 WEEK RECORDED" : (weeks.length + " WEEKS RECORDED"),
-        points: weeks.map(function (w, idx) {
-          return { key: w.week_start, shortLabel: w.week_start.slice(5), value: (w.interest_known_total || 0) + (w.discovery_known_total || 0), isLatest: idx === weeks.length - 1 };
-        })
-      };
-    }
+    if (req === "months") return buildMonths();
+    if (req === "weeks") return buildWeeks();
+    if (req === "days") return buildDays();
+    if (req === "hours") return buildHours();
 
-    return { scale: "empty", heading: "ACTIVITY OVER TIME", subtitle: "NO ACTIVITY YET", points: [] };
+    // AUTO: Hours -> Days -> Weeks -> Months strictly from real available coverage
+    if (months.length >= 6) return buildMonths();
+    if (weeks.length >= 3) return buildWeeks();
+    if (dayKeys.length >= 2) return buildDays();
+    if (hourKeys.length >= 1) return buildHours();
+    if (weeks.length >= 1) return buildWeeks();
+
+    return { scale: "empty", requestedScale: "auto", manual: false, unavailable: true, heading: "ACTIVITY OVER TIME", subtitle: "NO ACTIVITY YET", points: [] };
   }
 
   root.CathedralLedger = {
