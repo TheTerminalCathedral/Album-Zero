@@ -288,13 +288,13 @@ test("2. [Static + Actual] 54-metric allowlist matches 1-to-1 across analytics.j
   }
 });
 
-test("3. [Actual analytics.js] Consent uses tc_observation_v3; legacy v1/v2 keys cannot enable v3", () => {
-  for (const legacyKey of ["tc_observation", "tc_observation_v2"]) {
+test("3. [Actual analytics.js] Consent uses unified tc_observation_v4; legacy v1/v2/v3 keys cannot enable v4", () => {
+  for (const legacyKey of ["tc_observation", "tc_observation_v2", "tc_observation_v3"]) {
     const legacyGranted = loadAnalyticsSandbox({
       initialStorage: { [legacyKey]: "granted" },
       config: { collectorUrl: "https://collector.example.test/collect" }
     });
-    assert.equal(legacyGranted.api.consentKey, "tc_observation_v3");
+    assert.equal(legacyGranted.api.consentKey, "tc_observation_v4");
     assert.equal(legacyGranted.api.getConsent(), null);
     assert.equal(legacyGranted.api.trackMetric("area_software"), false);
     assert.equal(legacyGranted.fetchCalls.length, 0);
@@ -303,7 +303,7 @@ test("3. [Actual analytics.js] Consent uses tc_observation_v3; legacy v1/v2 keys
 
 test("4. [Actual analytics.js] No automatic pageview, arrival, JS error, dialogue-progress, routing-error, Lab Ledger, or time-on-site metrics", () => {
   const { api, fetchCalls, dispatch } = loadAnalyticsSandbox({
-    initialStorage: { tc_observation_v3: "granted" },
+    initialStorage: { tc_observation_v4: "granted" },
     referrer: "https://github.com/TheTerminalCathedral/sandwich-studio",
     config: { collectorUrl: "https://collector.example.test/collect" }
   });
@@ -332,7 +332,7 @@ test("5. [Actual analytics.js] Accept, reject, withdrawal, cross-tab sync, bfcac
   });
 
   assert.equal(api.setConsent(true), true);
-  assert.equal(store.get("tc_observation_v3"), "granted");
+  assert.equal(store.get("tc_observation_v4"), "granted");
   assert.equal(fetchCalls.length, 0);
   assert.equal(store.get("tc_archive_probe_save_v1"), '{"version":1}');
 
@@ -348,12 +348,12 @@ test("5. [Actual analytics.js] Accept, reject, withdrawal, cross-tab sync, bfcac
     assert.equal(call.init.referrerPolicy, "no-referrer");
   }
 
-  store.set("tc_observation_v3", "denied");
-  dispatch("storage", { key: "tc_observation_v3" });
+  store.set("tc_observation_v4", "denied");
+  dispatch("storage", { key: "tc_observation_v4" });
   assert.equal(api.getConsent(), "denied");
   assert.equal(api.trackMetric("area_ai"), false);
 
-  store.set("tc_observation_v3", "granted");
+  store.set("tc_observation_v4", "granted");
   dispatch("pageshow", { persisted: true });
   assert.equal(api.getConsent(), "granted");
 });
@@ -373,7 +373,7 @@ test("6. [Actual analytics.js] Storage unavailable, excluded paths, referrer cla
   for (const href of ["https://terminalcathedral.com/archive-probe/", "https://terminalcathedral.com/privacy/"]) {
     const ex = loadAnalyticsSandbox({
       href,
-      initialStorage: { tc_observation_v3: "granted" },
+      initialStorage: { tc_observation_v4: "granted" },
       config: { collectorUrl: "https://collector.example.test/collect" }
     });
     assert.equal(ex.api.trackMetric("entry_breach_tool"), false);
@@ -850,7 +850,7 @@ test("19. [Actual analytics.js] Local-only ?preview-consent=1 works on localhost
   assert.equal(prod.api.isCollectorConfigured(), true);
 
   // Localhost enables consent UI preview ONLY, with zero collector, zero network requests,
-  // and NEVER persists preview clicks to the real tc_observation_v3 localStorage key.
+  // and NEVER persists preview clicks to the real tc_observation_v4 localStorage key.
   const local = loadAnalyticsSandbox({
     href: "http://127.0.0.1:8765/?preview-consent=1"
   });
@@ -859,7 +859,7 @@ test("19. [Actual analytics.js] Local-only ?preview-consent=1 works on localhost
   assert.equal(local.api.isCollectorConfigured(), false);
   assert.equal(local.api.getConsent(), null);
   assert.equal(local.api.setConsent(true), false);
-  assert.equal(local.store.has("tc_observation_v3"), false);
+  assert.equal(local.store.has("tc_observation_v4"), false);
   assert.equal(local.api.trackMetric("area_software"), false);
   assert.equal(local.fetchCalls.length, 0);
 });

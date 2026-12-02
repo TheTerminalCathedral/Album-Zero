@@ -16,9 +16,33 @@
 
 import { STATE, TILE, EVENT, UPGRADE, UPGRADE_INFO, UNREGISTERED_ACCESS_UPGRADE, GRID_SIZE } from "./constants.js";
 
-export const BREACH_CONSENT_KEY = "tc_breach_stats_consent_v2";
+export const BREACH_CONSENT_KEY = "tc_observation_v4";
 export const BREACH_STATS_COLLECTOR_URL = "https://script.google.com/macros/s/AKfycbwTQY_2uICo5QALZULcZ9jIwcwi02-HXpV9VDSsIVtmbiHaJRhS4Q5_B5igbRmrNTyGLQ/exec";
 export const LIVE_FLUSH_INTERVAL_MS = 20000;
+
+function resolveDefaultCollectorUrl() {
+  try {
+    const loc = typeof globalThis.location !== "undefined" ? globalThis.location : null;
+    if (loc && (loc.hostname === "localhost" || loc.hostname === "127.0.0.1") && loc.search) {
+      const m = String(loc.search).match(/(?:^\?|&)staging-collector=([^&]+)/);
+      if (m && m[1]) {
+        const decoded = decodeURIComponent(m[1]).trim();
+        if (/^https:\/\/script\.google\.com\/macros\/s\/[a-zA-Z0-9_-]+\/exec$/.test(decoded)) {
+          return decoded;
+        }
+      }
+    }
+    const cfg = typeof globalThis.TERMINAL_CATHEDRAL_BREACH_STATS_CONFIG !== "undefined"
+      ? globalThis.TERMINAL_CATHEDRAL_BREACH_STATS_CONFIG
+      : null;
+    if (cfg && typeof cfg.collectorUrl === "string" && cfg.collectorUrl.trim()) {
+      return cfg.collectorUrl.trim();
+    }
+  } catch (_e) {
+    // ignore runtime config lookup errors
+  }
+  return BREACH_STATS_COLLECTOR_URL;
+}
 
 // Canonical 36-metric Breach gameplay catalog (35 existing metrics + `runs_started` for live run init)
 export const BREACH_METRIC_BOUNDS = Object.freeze({
@@ -289,10 +313,11 @@ export function sanitizeSavedCounters(raw) {
 export function createBreachStatsController(options = {}) {
   const storage = options.storage !== undefined ? options.storage : (typeof globalThis.localStorage !== "undefined" ? globalThis.localStorage : null);
   const fetchImpl = options.fetchImpl || (typeof globalThis.fetch === "function" ? globalThis.fetch.bind(globalThis) : null);
-  const collectorUrl = typeof options.collectorUrl === "string" ? options.collectorUrl : BREACH_STATS_COLLECTOR_URL;
+  const collectorUrl = typeof options.collectorUrl === "string" ? options.collectorUrl : resolveDefaultCollectorUrl();
   const flushIntervalMs = typeof options.flushIntervalMs === "number" && options.flushIntervalMs >= 50 ? options.flushIntervalMs : LIVE_FLUSH_INTERVAL_MS;
   const setTimer = options.setTimeoutImpl || globalThis.setTimeout.bind(globalThis);
   const clearTimer = options.clearTimeoutImpl || globalThis.clearTimeout.bind(globalThis);
+  const onConsentChange = typeof options.onConsentChange === "function" ? options.onConsentChange : null;
 
   let counters = createEmptyRunCounters();
   let lastStateSnapshot = null;
@@ -309,18 +334,30 @@ export function createBreachStatsController(options = {}) {
   }
 
   function readConsent() {
-    if (!storage) return "unset";
+    if (!storage) return null;
     try {
       const v = storage.getItem(BREACH_CONSENT_KEY);
-      if (v === "accepted" || v === "declined") return v;
-      return "unset";
+      if (v === "granted" || v === "denied") return v;
+      return null;
     } catch {
-      return "unset";
+      return null;
     }
   }
 
+  function applyExternalConsentState(status) {
+    if (status === "denied" || status === null) {
+      // Withdrawal immediately cancels timers & discards unsent deltas without touching game save!
+      stopFlushTimer();
+      counters = createEmptyRunCounters();
+      lastStateSnapshot = null;
+      lastMetaSnapshot = {};
+    }
+    if (onConsentChange) onConsentChange(status);
+  }
+
   function setConsent(decision) {
-    const clean = decision === "accepted" ? "accepted" : "declined";
+    const isYes = decision === true || decision === "granted" || decision === "accepted";
+    const clean = isYes ? "granted" : "denied";
     if (storage) {
       try {
         storage.setItem(BREACH_CONSENT_KEY, clean);
@@ -328,18 +365,30 @@ export function createBreachStatsController(options = {}) {
         // ignore storage quota / privacy mode failures
       }
     }
-    if (clean === "declined") {
-      // Withdrawal immediately cancels timers & discards unsent deltas without touching game save!
-      stopFlushTimer();
-      counters = createEmptyRunCounters();
-      lastStateSnapshot = null;
-      lastMetaSnapshot = {};
-    }
+    applyExternalConsentState(clean);
     return clean;
   }
 
   function isConsented() {
-    return readConsent() === "accepted";
+    return readConsent() === "granted";
+  }
+
+  // Cross-tab & bfcache unified consent synchronization
+  let storageListener = null;
+  let pageshowListener = null;
+  if (typeof globalThis.addEventListener === "function") {
+    storageListener = (ev) => {
+      if (!ev || ev.key === BREACH_CONSENT_KEY || ev.key === null) {
+        applyExternalConsentState(readConsent());
+      }
+    };
+    pageshowListener = (ev) => {
+      if (ev && ev.persisted) {
+        applyExternalConsentState(readConsent());
+      }
+    };
+    globalThis.addEventListener("storage", storageListener);
+    globalThis.addEventListener("pageshow", pageshowListener);
   }
 
   function computeCumulativeSnapshot(stateView, meta = {}) {
@@ -421,14 +470,17 @@ export function createBreachStatsController(options = {}) {
     inFlight = true;
     return fetchImpl(collectorUrl, {
       method: "POST",
-      mode: "cors",
+      mode: "no-cors",
+      keepalive: true,
       credentials: "omit",
-      headers: { "Content-Type": "text/plain;charset=utf-8" },
+      referrerPolicy: "no-referrer",
+      headers: { "Content-Type": "text/plain;charset=UTF-8" },
       body: JSON.stringify({ kind: "gameplay_delta", game: "breach", delta }),
     })
       .then((resp) => {
         inFlight = false;
-        return { submitted: Boolean(resp && resp.ok), status: resp ? resp.status : 0, delta };
+        const delivered = Boolean(resp && (resp.ok || resp.type === "opaque"));
+        return { submitted: delivered, status: resp ? resp.status : 0, delta };
       })
       .catch(() => {
         // Deliberately do NOT retry ambiguous network failures in an anonymous no-ID architecture
@@ -465,13 +517,27 @@ export function createBreachStatsController(options = {}) {
     return sendDeltaPacket({ runs_started: 1 });
   }
 
-  function restoreFromSave(savedCounters) {
+  function restoreFromSave(savedCounters, stateView, meta = {}) {
     stopFlushTimer();
     if (!isConsented()) {
       counters = createEmptyRunCounters();
       return;
     }
-    counters = sanitizeSavedCounters(savedCounters);
+    if (savedCounters && typeof savedCounters === "object" && savedCounters.trackingConsentedAtStart) {
+      counters = sanitizeSavedCounters(savedCounters);
+      return;
+    }
+    // Pre-consent save resumed AFTER unified consent was granted: baseline existing WASM state
+    // into `flushed` so ZERO pre-consent progress is submitted retrospectively, while new post-consent play streams live!
+    counters = createEmptyRunCounters();
+    if (stateView) {
+      lastStateSnapshot = stateView;
+      lastMetaSnapshot = meta || {};
+      const cur = computeCumulativeSnapshot(stateView, meta || {});
+      counters.flushed = Object.assign({}, cur);
+      counters.trackingConsentedAtStart = true;
+      counters.runStartedSent = true; // do not emit a fake run_started for an already-in-progress save
+    }
   }
 
   function getSerializableCounters() {
@@ -593,7 +659,13 @@ export function createBreachStatsController(options = {}) {
     flushDeltaNow,
     buildSummaryPacket,
     submitTerminalOutcome,
-    dispose: stopFlushTimer,
+    dispose: () => {
+      stopFlushTimer();
+      if (typeof globalThis.removeEventListener === "function") {
+        if (storageListener) globalThis.removeEventListener("storage", storageListener);
+        if (pageshowListener) globalThis.removeEventListener("pageshow", pageshowListener);
+      }
+    },
     getCountersSnapshot: () => Object.assign({}, counters, { flushed: Object.assign({}, counters.flushed) }),
   };
 }

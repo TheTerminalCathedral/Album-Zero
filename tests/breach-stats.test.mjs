@@ -363,20 +363,23 @@ function makeValidAbandonedSummary() {
 
 console.log("\n=== Cathedral Breach Gameplay Statistics Staging Verification (Part G) ===\n");
 
-await test("BS-01: Production collector URL, 36-metric catalog, 20s flush cadence & renewed v2 consent key", () => {
+await test("BS-01: Production collector URL, 36-metric catalog, 20s flush cadence & unified v4 consent key", () => {
   assert.equal(
     BREACH_STATS_COLLECTOR_URL,
     "https://script.google.com/macros/s/AKfycbwTQY_2uICo5QALZULcZ9jIwcwi02-HXpV9VDSsIVtmbiHaJRhS4Q5_B5igbRmrNTyGLQ/exec"
   );
   assert.equal(BREACH_METRIC_CODES.length, 36);
-  assert.equal(BREACH_CONSENT_KEY, "tc_breach_stats_consent_v2");
+  assert.equal(BREACH_CONSENT_KEY, "tc_observation_v4");
   assert.equal(LIVE_FLUSH_INTERVAL_MS, 20000);
-  // Legacy v1 consent MUST NOT automatically grant v2 ongoing live consent
+  // Legacy v1/v2/v3 & old breach-only consent keys MUST NOT automatically grant unified v4 consent
   const storage = makeMemoryStorage();
+  storage.setItem("tc_observation_v3", "granted");
   storage.setItem("tc_breach_stats_consent_v1", "accepted");
+  storage.setItem("tc_breach_stats_consent_v2", "accepted");
   const ctrl = createBreachStatsController({ storage });
-  assert.equal(ctrl.readConsent(), "unset");
+  assert.equal(ctrl.readConsent(), null);
   assert.equal(ctrl.isConsented(), false);
+  ctrl.dispose();
 });
 
 await test("BS-02: Consent is OFF by default; denial & zero retrospective collection enforced", async () => {
@@ -388,7 +391,7 @@ await test("BS-02: Consent is OFF by default; denial & zero retrospective collec
     fetchImpl: async (url, init) => { sent.push(JSON.parse(init.body)); return { ok: true, status: 200 }; },
   });
 
-  assert.equal(ctrl.readConsent(), "unset");
+  assert.equal(ctrl.readConsent(), null);
   ctrl.onNewRunStarted();
   ctrl.recordStepEvent(EVENT.FRAGMENT_COLLECTED, 0, 0, TILE.DATA_SHARD);
   assert.equal(ctrl.getSerializableCounters(), null);
@@ -954,6 +957,59 @@ await test("BS-11: UTC week rollover mid-run, Code.gs gameplay_delta validation 
   const viewsAfter = ledgerApi.buildChannelDetailViews("breach", sumAfter, { state: "ready" }, null);
   assert.ok(viewsAfter.some((v) => v.id === "breach_outcomes"), "breach_outcomes should unlock at >=1 resolved run");
   assert.equal(viewsAfter.some((v) => v.id === "breach_history"), false, "breach_history stays gated at >=2 published weeks");
+});
+
+await test("BS-12: Unified hub/consent.js contract, pre-consent save baselining & no-cors opaque delivery", async () => {
+  // 1) Verify shared hub/consent.js module
+  const consentSrc = fs.readFileSync(path.join(ROOT, "hub", "consent.js"), "utf8");
+  const mem = makeMemoryStorage();
+  const cCtx = { globalThis: { localStorage: mem }, console };
+  cCtx.window = cCtx.globalThis;
+  vm.createContext(cCtx);
+  vm.runInContext(consentSrc, cCtx, { filename: "hub/consent.js" });
+  const cc = cCtx.globalThis.CathedralConsent;
+  assert.equal(cc.CONSENT_KEY, "tc_observation_v4");
+  assert.equal(cc.CONSENT_VERSION, 4);
+  assert.equal(cc.getStatus(), null);
+  assert.equal(cc.isGranted(), false);
+  let observed = null;
+  const unsub = cc.subscribe((s) => { observed = s; });
+  cc.setConsent(true);
+  assert.equal(cc.isGranted(), true);
+  assert.equal(observed, "granted");
+  unsub();
+
+  // 2) Pre-consent save resumed AFTER unified consent -> baselines existing progress (zero retrospective submission!)
+  const sent = [];
+  let seenMode = null;
+  const ctrl = createBreachStatsController({
+    storage: mem,
+    collectorUrl: "https://staging.example.test/exec",
+    flushIntervalMs: 60000,
+    fetchImpl: async (url, init) => {
+      seenMode = init.mode;
+      sent.push(JSON.parse(init.body));
+      // Simulate real-browser no-cors opaque response
+      return { ok: false, status: 0, type: "opaque" };
+    },
+  });
+  const preConsentState = makeStateView({ maxDepth: 10, drillLv: 2, tilesDug: 50, totalMoves: 80 });
+  ctrl.restoreFromSave(null, preConsentState, { playTimeSec: 180 });
+  // Immediate flush with NO post-consent moves -> ZERO retrospective submission!
+  const idleRes = await ctrl.flushDeltaNow(preConsentState, { playTimeSec: 180 });
+  assert.equal(idleRes.submitted, false);
+  assert.equal(sent.length, 0);
+
+  // Now excavate +5 new tiles post-consent -> ONLY the +5 new tiles are submitted via no-cors!
+  const postConsentState = makeStateView({ maxDepth: 10, drillLv: 2, tilesDug: 55, totalMoves: 87 });
+  const liveRes = await ctrl.flushDeltaNow(postConsentState, { playTimeSec: 180 });
+  assert.equal(liveRes.submitted, true);
+  assert.equal(seenMode, "no-cors");
+  assert.equal(sent.length, 1);
+  assert.equal(sent[0].delta.tiles_dug, 5);
+  assert.equal(sent[0].delta.total_moves, 7);
+  assert.equal(sent[0].delta.upg_drill_buys, undefined, "Pre-consent drill upgrade must NOT be sent retrospectively!");
+  ctrl.dispose();
 });
 
 console.log(`\n=== Breach Stats Staging Suite: ${passed} passed, ${failed} failed ===\n`);

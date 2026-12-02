@@ -383,11 +383,18 @@ class BreachToolApp {
   // SAVE / RESTORE / RESET
   // =========================================================================
   _restoreOrInit() {
-    this.breachStats = createBreachStatsController({ onPersistState: () => this._save() });
+    this.breachStats = createBreachStatsController({
+      onPersistState: () => this._save(),
+      onConsentChange: () => {
+        if (this.el.optBreachStats) {
+          this.el.optBreachStats.checked = this.breachStats.isConsented();
+        }
+      },
+    });
     if (this.el.optBreachStats) {
       this.el.optBreachStats.checked = this.breachStats.isConsented();
       this.el.optBreachStats.addEventListener("change", () => {
-        this.breachStats.setConsent(this.el.optBreachStats.checked ? "accepted" : "declined");
+        this.breachStats.setConsent(this.el.optBreachStats.checked ? "granted" : "denied");
         this._save();
       });
     }
@@ -396,7 +403,11 @@ class BreachToolApp {
       restoreWasmState(this.memory, loaded.data);
       this.playTimeSec = loaded.data.playTimeSec || 0;
       this.completedAt = loaded.data.completedAt || null;
-      this.breachStats.restoreFromSave(loaded.data.statsCounters);
+      const restoredStateView = new Int32Array(this.memory.buffer, MEM_STATE_OFFSET, STATE_COUNT);
+      this.breachStats.restoreFromSave(loaded.data.statsCounters, restoredStateView, {
+        playTimeSec: this.playTimeSec,
+        unregisteredAccess: Boolean(loaded.data.unregisteredAccess),
+      });
       this.unregisteredAccess = Boolean(loaded.data.unregisteredAccess);
       this.milestones = { ...DEFAULT_MILESTONES, ...(loaded.data.milestones || {}) };
       this.endingShownForRun = this.wasm.get_state(STATE.COMPLETED) === 1;

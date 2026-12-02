@@ -30,7 +30,7 @@
       <h1>What gets recorded?</h1>
 
       <div class="status-box">
-        <p style="margin: 0;"><strong>Current release status:</strong> Optional visitor statistics are currently switched off in production. While switched off, no statistics requests are sent, no consent panel is shown, and no statistics consent key is written to your browser.</p>
+        <p style="margin: 0;"><strong>Current release status:</strong> Optional unified observation statistics (<code>tc_observation_v4</code>) are active and strictly opt-in (OFF by default). No website or gameplay statistics requests are sent until you explicitly choose YES, and exact live aggregate totals are published openly in the Public Observation Ledger.</p>
       </div>
 
       <p>This website is a personal project created and operated by Dan Almer Jensen. Our guiding principle is simple: <strong>we count what interests people; we don't keep track of people.</strong> There is no private analytics dashboard. What we count is published openly in the <a href="../records/observation-ledger/">Public Observation Ledger</a>, which anyone can read without consenting to statistics.</p>
@@ -62,7 +62,7 @@
       <h2>Browser storage used on this website</h2>
       <p>This website sets <strong>no HTTP cookies</strong>. It uses browser <code>localStorage</code> only in two narrow cases:</p>
       <ul>
-        <li><strong>Versioned consent preference (only when optional statistics are enabled and you click YES or NO):</strong> stored under <code>tc_observation_v3</code> with the value <code>granted</code> or <code>denied</code>. It contains no identifier or timestamp, and is never written before you make a choice. Any older <code>tc_observation</code> or <code>tc_observation_v2</code> keys from earlier private-dashboard drafts are ignored and never activate public-ledger statistics.</li>
+        <li><strong>Versioned unified consent preference (only when optional statistics are enabled and you click YES or NO):</strong> stored under <code>tc_observation_v4</code> with the value <code>granted</code> or <code>denied</code>. One shared choice covers website interaction clicks, ongoing anonymous gameplay statistics in <code>DAJ_CATHEDRAL_BREACH_TOOL</code> (and future experiences within this disclosed aggregate scope), and exact public live aggregates (including low-volume live activity). It contains no identifier or timestamp, and is never written before you make a choice. Older keys (<code>tc_observation</code>, <code>tc_observation_v2</code>, <code>tc_observation_v3</code>, <code>tc_breach_stats_consent_v1</code>, <code>tc_breach_stats_consent_v2</code>) are ignored and never activate v4 statistics.</li>
         <li><strong>Game saves and settings (only if you open <code>/archive-probe/</code>):</strong> <code>DAJ_CATHEDRAL_BREACH_TOOL</code> stores your local game progress (<code>tc_archive_probe_save_v1</code>) and audio/accessibility preferences (<code>tc_daj_breach_settings_v1</code>, <code>tc_archive_probe_muted_v1</code>) strictly inside your browser so your progress is not lost. That data never leaves your device.</li>
       </ul>
       <p>If your browser blocks <code>localStorage</code>, the website still works normally and statistics remain off unless you explicitly opt in for the current page only.</p>
