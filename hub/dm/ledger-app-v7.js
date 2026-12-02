@@ -973,12 +973,23 @@
   function computeSummaryFingerprint(summary, status) {
     if (!summary || !summary.overview) return "";
     var ov = summary.overview;
+    var bg = summary.breachGameplay || {};
+    var bt = bg.totals || {};
+    var bCodes = (Ledger && Array.isArray(Ledger.BREACH_METRIC_CODES)) ? Ledger.BREACH_METRIC_CODES : Object.keys(bt).sort();
+    var bDigest = [];
+    for (var bi = 0; bi < bCodes.length; bi++) {
+      var bv = bt[bCodes[bi]] || 0;
+      if (bv) bDigest.push(bCodes[bi] + ":" + bv);
+    }
     return [
       ov.weeksPublished,
       ov.interestKnownTotal,
       ov.interestSuppressedCells,
       ov.discoveryKnownTotal,
       ov.discoverySuppressedCells,
+      bg.hasLiveActivity ? 1 : 0,
+      bg.suppressedWeeks || 0,
+      bDigest.join(","),
       status && status.liveApplied ? 1 : 0,
       status && status.livePaused ? 1 : 0
     ].join("|");
