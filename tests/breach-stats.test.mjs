@@ -361,8 +361,11 @@ function makeValidAbandonedSummary() {
 
 console.log("\n=== Cathedral Breach Gameplay Statistics Staging Verification (Part G) ===\n");
 
-await test("BS-01: Production safety guard — BREACH_STATS_COLLECTOR_URL is empty & 35-metric catalog locked", () => {
-  assert.equal(BREACH_STATS_COLLECTOR_URL, "");
+await test("BS-01: Production collector URL matches authorized PROD endpoint & 35-metric catalog locked", () => {
+  assert.equal(
+    BREACH_STATS_COLLECTOR_URL,
+    "https://script.google.com/macros/s/AKfycbwTQY_2uICo5QALZULcZ9jIwcwi02-HXpV9VDSsIVtmbiHaJRhS4Q5_B5igbRmrNTyGLQ/exec"
+  );
   assert.equal(BREACH_METRIC_CODES.length, 35);
   assert.equal(BREACH_CONSENT_KEY, "tc_breach_stats_consent_v1");
 });

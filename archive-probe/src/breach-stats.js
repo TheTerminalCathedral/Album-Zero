@@ -16,7 +16,7 @@
 import { STATE, TILE, EVENT, UPGRADE, UPGRADE_INFO, UNREGISTERED_ACCESS_UPGRADE, GRID_SIZE } from "./constants.js";
 
 export const BREACH_CONSENT_KEY = "tc_breach_stats_consent_v1";
-export const BREACH_STATS_COLLECTOR_URL = ""; // Intentionally empty until staging review & GO LIVE authorization
+export const BREACH_STATS_COLLECTOR_URL = "https://script.google.com/macros/s/AKfycbwTQY_2uICo5QALZULcZ9jIwcwi02-HXpV9VDSsIVtmbiHaJRhS4Q5_B5igbRmrNTyGLQ/exec";
 
 // Canonical 35-metric Breach gameplay catalog (spoiler-free public codes + WASM-derived per-run upper bounds)
 export const BREACH_METRIC_BOUNDS = Object.freeze({
