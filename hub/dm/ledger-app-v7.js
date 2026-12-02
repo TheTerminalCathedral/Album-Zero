@@ -76,7 +76,7 @@
   var glimpseSafetyTimer = null;
   var GLIMPSE_HOLD_AFTER_CONVERGE_MS = 420;
   var GLIMPSE_ENTRANCE_MS = 1550; // Approved fleeting entrance duration (more unstable, incomplete convergence)
-  var GLIMPSE_CHANNEL_MS = 550; // Snappy 0.55s procedural manifestation on main channel transitions
+  var GLIMPSE_CHANNEL_MS = 250; // Snappy 250ms procedural manifestation on main channel transitions
   // Independently tunable manifestation presets (entrance vs main channel transitions)
   var MANIFESTATION_PRESETS = {
     entrance: {
@@ -90,8 +90,8 @@
       durationMs: GLIMPSE_CHANNEL_MS,
       instability: 0.82,
       rgbSpread: 1.00,
-      speedMultiplier: 2.55,
-      holdAfterConvergeMs: 180
+      speedMultiplier: 3.10,
+      holdAfterConvergeMs: 100
     }
   };
   var userDisabledMotion = false;

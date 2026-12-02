@@ -1028,28 +1028,14 @@
       }
     }
 
-    var cs = rCore / 165;
-    ctx.textAlign = "center";
-    ctx.textBaseline = "middle";
-    ctx.fillStyle = P.goldBright;
-    ctx.font = "700 " + Math.max(12, Math.round(14 * cs)) + "px Consolas, monospace";
-    ctx.fillText("NATIVE STRUCTURE", cx, cy - 30 * cs);
-
-    ctx.fillStyle = "#FFFFFF";
-    ctx.font = "700 " + Math.max(17, Math.round(22 * cs)) + "px Consolas, monospace";
-    ctx.fillText("UNRESOLVED", cx, cy);
-
-    ctx.fillStyle = P.concordBright;
-    ctx.font = "700 " + Math.max(10.5, Math.round(12 * cs)) + "px Consolas, monospace";
-    ctx.fillText(g.coreSubtitle, cx, cy + 30 * cs);
-
+    // Pure geometric sanctuary core: ZERO central text during procedural Cathedral manifestations
     var tDrawEnd = typeof performance !== "undefined" ? performance.now() : Date.now();
     var imgData = ctx.getImageData(0, 0, w, h);
     var tReadEnd = typeof performance !== "undefined" ? performance.now() : Date.now();
     var alloc = allocateMaterialCells(imgData.data, w, h, budget, (0xCA74ED41 ^ g.seed) >>> 0, 48);
     var tAllocEnd = typeof performance !== "undefined" ? performance.now() : Date.now();
 
-    var glimpseView = { id: "glimpse", index: -1, code: "NATIVE", title: "NATIVE STRUCTURE", shortTitle: "NATIVE", accent: theme.primary };
+    var glimpseView = { id: "glimpse", index: -1, code: "NATIVE", title: "", shortTitle: "", accent: theme.primary };
     return {
       isGlimpse: true,
       glimpseSeed: g.seed,
@@ -1057,7 +1043,7 @@
       viewIndex: -1, configIndex: -1, view: glimpseView,
       layout: { mode: mode, view: glimpseView, aspectRatio: 1.0, core: { cx: 0.5, cy: 0.5, r: g.radii.core }, controls: [] },
       geometryMode: mode,
-      info: { code: "NATIVE", title: "NATIVE STRUCTURE", shortTitle: "NATIVE", primary: "UNRESOLVED", contextLine: g.coreSubtitle, sub: "PRECURSOR STATE", detailLines: [], bars: [] },
+      info: { code: "NATIVE", title: "", shortTitle: "", primary: "", contextLine: "", sub: "", detailLines: [], bars: [] },
       width: w, height: h, size: w, budget: budget, canvas: canvas, imageData: imgData,
       occupiedPixels: alloc.requiredOccupiedPixels, requiredOccupiedPixels: alloc.requiredOccupiedPixels,
       cellSize: alloc.cellSize, gridW: alloc.gridW, gridH: alloc.gridH, gridDim: alloc.gridDim,

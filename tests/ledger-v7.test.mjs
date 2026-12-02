@@ -1325,10 +1325,12 @@ test("V7-17. [Procedural Cathedral Glimpse] Lore boot lines, multi-seed procedur
   const glSrc = fs.readFileSync(path.join(REPO_ROOT, "hub/dm/renderer-webgl2-v5.js"), "utf8");
   assert.match(glSrc, /uniform float u_instability;/, "WebGL2 shaders must implement physical u_instability particle dynamics");
   assert.match(appSrc, /GLIMPSE_ENTRANCE_MS\s*=\s*1550/, "Entrance glimpse must preserve 1.55s fleeting duration");
-  assert.match(appSrc, /GLIMPSE_CHANNEL_MS\s*=\s*550/, "Main channel manifestation must be ~0.55s");
+  assert.match(appSrc, /GLIMPSE_CHANNEL_MS\s*=\s*250/, "Main channel manifestation must be 250ms");
   assert.match(appSrc, /MANIFESTATION_PRESETS/, "Entrance and channel presets must be independently tunable");
   assert.match(glSrc, /uniform float u_rgbSpread;/, "WebGL2 must support tunable physical RGB spread");
   assert.match(appSrc, /userDisabledMotion/, "Mobile motion must enable by default on gesture while respecting explicit user OFF");
+  const bakerSrc = fs.readFileSync(path.join(REPO_ROOT, "hub/dm/ledger-baker-v7.js"), "utf8");
+  assert.doesNotMatch(bakerSrc, /fillText\("NATIVE STRUCTURE"/, "Procedural Cathedral manifestation must have ZERO central text");
 
   // 5. Channel 09 Cathedral Breach owns entry_breach_tool exclusively (zero duplication in Music & Experiences!)
   const L = ctx.CathedralLedger;
