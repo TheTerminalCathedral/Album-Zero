@@ -27,6 +27,8 @@ import {
   BREACH_CONSENT_KEY,
   BREACH_STATS_COLLECTOR_URL,
   BREACH_METRIC_CODES,
+  LIVE_FLUSH_INTERVAL_MS,
+  validateBreachDelta,
   validateBreachRunSummary,
   createBreachStatsController,
 } from "../archive-probe/src/breach-stats.js";
@@ -361,13 +363,20 @@ function makeValidAbandonedSummary() {
 
 console.log("\n=== Cathedral Breach Gameplay Statistics Staging Verification (Part G) ===\n");
 
-await test("BS-01: Production collector URL matches authorized PROD endpoint & 35-metric catalog locked", () => {
+await test("BS-01: Production collector URL, 36-metric catalog, 20s flush cadence & renewed v2 consent key", () => {
   assert.equal(
     BREACH_STATS_COLLECTOR_URL,
     "https://script.google.com/macros/s/AKfycbwTQY_2uICo5QALZULcZ9jIwcwi02-HXpV9VDSsIVtmbiHaJRhS4Q5_B5igbRmrNTyGLQ/exec"
   );
-  assert.equal(BREACH_METRIC_CODES.length, 35);
-  assert.equal(BREACH_CONSENT_KEY, "tc_breach_stats_consent_v1");
+  assert.equal(BREACH_METRIC_CODES.length, 36);
+  assert.equal(BREACH_CONSENT_KEY, "tc_breach_stats_consent_v2");
+  assert.equal(LIVE_FLUSH_INTERVAL_MS, 20000);
+  // Legacy v1 consent MUST NOT automatically grant v2 ongoing live consent
+  const storage = makeMemoryStorage();
+  storage.setItem("tc_breach_stats_consent_v1", "accepted");
+  const ctrl = createBreachStatsController({ storage });
+  assert.equal(ctrl.readConsent(), "unset");
+  assert.equal(ctrl.isConsented(), false);
 });
 
 await test("BS-02: Consent is OFF by default; denial & zero retrospective collection enforced", async () => {
@@ -416,7 +425,10 @@ await test("BS-03: Consent withdrawal immediately discards unsent counters witho
   const st = makeStateView({ totalMoves: 30, maxDepth: 5 });
   const res = await ctrl.submitTerminalOutcome("abandoned", st, { playTimeSec: 90 });
   assert.equal(res.submitted, false);
-  assert.equal(sent.length, 0);
+  // Only the pre-withdrawal runs_started packet was sent; ZERO packets after withdrawal!
+  assert.equal(sent.length, 1);
+  assert.deepEqual(sent[0].delta, { runs_started: 1 });
+  ctrl.dispose();
 });
 
 await test("BS-04: All 4 terminal outcomes submit valid packets; trivial reset (<5 moves) suppressed", async () => {
@@ -429,39 +441,39 @@ await test("BS-04: All 4 terminal outcomes submit valid packets; trivial reset (
   });
   ctrl.setConsent("accepted");
 
-  // 1) Trivial reset (< 5 moves) -> NOT submitted
-  ctrl.onNewRunStarted();
+  // 1) Trivial reset (< 5 moves) -> NOT submitted (only runs_started was sent on new run)
+  await ctrl.onNewRunStarted();
   const resTriv = await ctrl.submitTerminalOutcome("abandoned", makeStateView({ totalMoves: 4, maxDepth: 2 }), { playTimeSec: 10 });
   assert.equal(resTriv.submitted, false);
-  assert.equal(sent.length, 0);
+  assert.equal(sent.filter((p) => p.delta.runs_submitted === 1).length, 0);
 
   // 2) Explicit abandoned (>= 5 moves)
-  ctrl.onNewRunStarted();
+  await ctrl.onNewRunStarted();
   for (let i = 0; i < 5; i++) ctrl.recordStepEvent(EVENT.FRAGMENT_COLLECTED, 0, 0, TILE.DATA_SHARD);
   const resAb = await ctrl.submitTerminalOutcome("abandoned", makeStateView({ totalMoves: 25, maxDepth: 6, cargoLv: 2 }), { playTimeSec: 180 });
   assert.equal(resAb.submitted, true);
-  assert.equal(sent[0].summary.outcome_abandoned, 1);
+  assert.equal(resAb.packet.outcome_abandoned, 1);
 
   // 3) Deadlock
-  ctrl.onNewRunStarted();
+  await ctrl.onNewRunStarted();
   for (let i = 0; i < 15; i++) ctrl.recordStepEvent(EVENT.FRAGMENT_COLLECTED, 0, 0, TILE.DATA_SHARD);
   ctrl.recordStepEvent(EVENT.EMERGENCY_EXTRACT, 0, 70, 0);
   const resDead = await ctrl.submitTerminalOutcome("deadlock", makeStateView({ totalMoves: 120, maxDepth: 16, drillLv: 2 }), { playTimeSec: 360 });
   assert.equal(resDead.submitted, true);
-  assert.equal(sent[1].summary.outcome_deadlock, 1);
+  assert.equal(resDead.packet.outcome_deadlock, 1);
 
   // 4) Standard completion
-  ctrl.onNewRunStarted();
+  await ctrl.onNewRunStarted();
   for (let i = 0; i < 20; i++) ctrl.recordStepEvent(EVENT.FRAGMENT_COLLECTED, 0, 0, TILE.DATA_SHARD);
   for (let i = 0; i < 20; i++) ctrl.recordStepEvent(EVENT.FRAGMENT_COLLECTED, 0, 0, TILE.CIPHER_NODE);
   for (let i = 0; i < 10; i++) ctrl.recordStepEvent(EVENT.FRAGMENT_COLLECTED, 0, 0, TILE.CORE_FRAGMENT);
   const resStd = await ctrl.submitTerminalOutcome("standard", makeStateView({ totalMoves: 500, maxDepth: 45, drillLv: 4, batteryLv: 2, cargoLv: 2 }), { playTimeSec: 840 });
   assert.equal(resStd.submitted, true);
-  assert.equal(sent[2].summary.outcome_standard, 1);
-  assert.equal(sent[2].summary.upg_drill_max, 1);
+  assert.equal(resStd.packet.outcome_standard, 1);
+  assert.equal(resStd.packet.upg_drill_max, 1);
 
   // 5) Anomalous completion (all 4 core max + final module)
-  ctrl.onNewRunStarted();
+  await ctrl.onNewRunStarted();
   for (let i = 0; i < 30; i++) ctrl.recordStepEvent(EVENT.FRAGMENT_COLLECTED, 0, 0, TILE.DATA_SHARD);
   for (let i = 0; i < 40; i++) ctrl.recordStepEvent(EVENT.FRAGMENT_COLLECTED, 0, 0, TILE.CIPHER_NODE);
   for (let i = 0; i < 48; i++) ctrl.recordStepEvent(EVENT.FRAGMENT_COLLECTED, 0, 0, TILE.CORE_FRAGMENT);
@@ -471,9 +483,10 @@ await test("BS-04: All 4 terminal outcomes submit valid packets; trivial reset (
     { playTimeSec: 1800, unregisteredAccess: true }
   );
   assert.equal(resAnom.submitted, true);
-  assert.equal(sent[3].summary.outcome_anomalous, 1);
-  assert.equal(sent[3].summary.upg_all_core_max, 1);
-  assert.equal(sent[3].summary.upg_total_buys, 13);
+  assert.equal(resAnom.packet.outcome_anomalous, 1);
+  assert.equal(resAnom.packet.upg_all_core_max, 1);
+  assert.equal(resAnom.packet.upg_total_buys, 13);
+  ctrl.dispose();
 });
 
 await test("BS-05: Saved-game continuation across reloads & strict duplicate prevention (incl. no blind retry)", async () => {
@@ -485,14 +498,16 @@ await test("BS-05: Saved-game continuation across reloads & strict duplicate pre
     fetchImpl: async (url, init) => { sent.push(JSON.parse(init.body)); return { ok: true, status: 200 }; },
   });
   ctrl1.setConsent("accepted");
-  ctrl1.onNewRunStarted();
+  await ctrl1.onNewRunStarted();
   for (let i = 0; i < 10; i++) ctrl1.recordStepEvent(EVENT.FRAGMENT_COLLECTED, 0, 0, TILE.DATA_SHARD);
   ctrl1.recordStepEvent(EVENT.SCAN_PULSE, 0, 0, 0);
   ctrl1.recordStepEvent(EVENT.TETHER_RECALL, 0, 0, 0);
   const savedCounters = ctrl1.getSerializableCounters();
+  ctrl1.dispose();
 
-  // Simulate full browser reload (no submission happened on unload!)
-  assert.equal(sent.length, 0);
+  // Simulate full browser reload (only runs_started was emitted; no terminal submission on unload!)
+  assert.equal(sent.length, 1);
+  assert.deepEqual(sent[0].delta, { runs_started: 1 });
   const ctrl2 = createBreachStatsController({
     storage,
     collectorUrl: "https://staging.example.test/exec",
@@ -508,20 +523,20 @@ await test("BS-05: Saved-game continuation across reloads & strict duplicate pre
     persistedAfterLock = ctrl2.getSerializableCounters();
   });
   assert.equal(r1.submitted, true);
-  assert.equal(sent.length, 1);
-  assert.equal(sent[0].summary.shards_recovered, 10);
-  assert.equal(sent[0].summary.ciphers_recovered, 4);
-  assert.equal(sent[0].summary.sigs_earned, 200);
-  assert.equal(sent[0].summary.scan_pulses, 1);
-  assert.equal(sent[0].summary.tether_recalls, 1);
-  assert.equal(sent[0].summary.banked_trips, 1);
+  assert.equal(sent.length, 2);
+  assert.equal(sent[1].delta.shards_recovered, 10);
+  assert.equal(sent[1].delta.ciphers_recovered, 4);
+  assert.equal(sent[1].delta.sigs_earned, 200);
+  assert.equal(sent[1].delta.scan_pulses, 1);
+  assert.equal(sent[1].delta.tether_recalls, 1);
+  assert.equal(sent[1].delta.banked_trips, 1);
   assert.equal(persistedAfterLock.submitted, true);
 
   // Repeated terminal call -> zero duplicate send
   const r2 = await ctrl2.submitTerminalOutcome("deadlock", st, { playTimeSec: 300 });
   assert.equal(r2.submitted, false);
   assert.equal(r2.reason, "already_submitted");
-  assert.equal(sent.length, 1);
+  assert.equal(sent.length, 2);
 
   // Reloading submitted save -> zero duplicate send
   const ctrl3 = createBreachStatsController({
@@ -532,7 +547,7 @@ await test("BS-05: Saved-game continuation across reloads & strict duplicate pre
   ctrl3.restoreFromSave(persistedAfterLock);
   const r3 = await ctrl3.submitTerminalOutcome("deadlock", st, { playTimeSec: 300 });
   assert.equal(r3.submitted, false);
-  assert.equal(sent.length, 1);
+  assert.equal(sent.length, 2);
 
   // Ambiguous network failure -> locks submitted=true, ZERO blind retry
   let attempts = 0;
@@ -541,14 +556,16 @@ await test("BS-05: Saved-game continuation across reloads & strict duplicate pre
     collectorUrl: "https://staging.example.test/exec",
     fetchImpl: async () => { attempts += 1; throw new Error("network timeout"); },
   });
-  ctrl4.onNewRunStarted();
+  await ctrl4.onNewRunStarted();
+  const attemptsAfterStart = attempts;
   for (let i = 0; i < 8; i++) ctrl4.recordStepEvent(EVENT.FRAGMENT_COLLECTED, 0, 0, TILE.DATA_SHARD);
   const rf1 = await ctrl4.submitTerminalOutcome("abandoned", makeStateView({ totalMoves: 20, maxDepth: 4 }), { playTimeSec: 60 });
   assert.equal(rf1.reason, "network_ambiguous_no_retry");
-  assert.equal(attempts, 1);
+  assert.equal(attempts, attemptsAfterStart + 1);
   const rf2 = await ctrl4.submitTerminalOutcome("abandoned", makeStateView({ totalMoves: 20, maxDepth: 4 }), { playTimeSec: 60 });
   assert.equal(rf2.reason, "already_submitted");
-  assert.equal(attempts, 1);
+  assert.equal(attempts, attemptsAfterStart + 1);
+  ctrl4.dispose();
 });
 
 await test("BS-06: Client & Apps Script Code.gs reject invalid, manipulated, and non-conserving payloads", () => {
@@ -596,12 +613,13 @@ await test("BS-07: Staging E2E pipeline — Code.gs live anti-differencing, week
     assert.equal(gas.post({ v: 2, m: "entry_breach_tool" }).ok, true);
   }
 
-  // Verify ?view=live anti-differencing privacy!
+  // Verify ?view=live carries exact live totals when LIVE_BREACH_EXACT_TOTALS_ENABLED=true
   const liveSnap = gas.get({ view: "live" });
   assert.equal(liveSnap.ok, true);
-  assert.deepEqual(liveSnap.breach_live, { runs_submitted: 3, runs_resolved: 3 });
-  assert.equal(liveSnap.breach, undefined, "Live view must NEVER expose detailed 35-metric breakdown!");
-  assert.deepEqual(Object.keys(liveSnap.breach_live).sort(), ["runs_resolved", "runs_submitted"]);
+  assert.equal(liveSnap.breach_live.runs_submitted, 3);
+  assert.equal(liveSnap.breach_live.runs_resolved, 3);
+  assert.equal(liveSnap.breach_live.exact_totals_enabled, true);
+  assert.equal(liveSnap.breach_live.totals.runs_submitted, 3);
 
   // Advance to Week 2 (2026-12-14 Mon): 6 Breach runs (>=5 -> publishes full 35-metric distribution!)
   gas.setNow("2026-12-15T12:00:00Z");
@@ -642,7 +660,7 @@ await test("BS-07: Staging E2E pipeline — Code.gs live anti-differencing, week
   assert.equal(ledgerApi.validatePublicLedgerSchema(pubRes.ledger).ok, true);
   assert.equal(ledgerApi.validatePublicLedgerSchema(createEmptyLedger()).ok, true);
 
-  // Verify mergeLiveSnapshot carries safe breachLive without injecting detailed weekly breach data
+  // Verify mergeLiveSnapshot merges live breach totals into in-progress week while keeping historical weeks separate
   const merged = ledgerApi.mergeLiveSnapshot(pubRes.ledger, {
     ok: true,
     live: true,
@@ -650,11 +668,19 @@ await test("BS-07: Staging E2E pipeline — Code.gs live anti-differencing, week
     updated_at_utc: "2026-12-22T12:05:00Z",
     interest: { entry_breach_tool: 2 },
     discovery: {},
-    breach_live: { runs_submitted: 2, runs_resolved: 2 },
+    breach_live: {
+      runs_started: 2,
+      runs_submitted: 1,
+      runs_resolved: 1,
+      exact_totals_enabled: true,
+      totals: { runs_started: 2, runs_submitted: 1, outcome_standard: 1, tiles_dug: 88, sigs_earned: 300 },
+    },
   });
   assert.equal(merged.liveApplied, true);
-  assert.deepEqual(Object.assign({}, merged.breachLive), { runs_submitted: 2, runs_resolved: 2 });
-  assert.equal(merged.ledger.weeks["2026-12-21"].breach, undefined, "Live merge must NOT pollute weekly breach distributions!");
+  assert.equal(merged.breachLive.runs_started, 2);
+  assert.equal(merged.breachLive.runs_submitted, 1);
+  assert.equal(merged.ledger.weeks["2026-12-21"].is_live, true);
+  assert.equal(merged.ledger.weeks["2026-12-21"].breach.tiles_dug, 88);
 
   // Verify validateBatch rejects tampered breach_counts
   assert.equal(validateBatch({ ...exported.batches[0], breach_counts: { fake_metric: 1 } }).ok, false);
@@ -775,6 +801,159 @@ await test("BS-09: Zero em dashes in hub/ledger.js and new Breach stats consent 
   assert.ok(consentStart > 0, "opt-breach-stats toggle must exist in archive-probe/index.html");
   const consentSnippet = probeHtml.slice(consentStart, consentStart + 600);
   assert.equal(consentSnippet.includes("\u2014"), false, "New Breach stats consent copy must contain zero em dashes");
+});
+
+await test("BS-10: Live gameplay delta batching, zero inactivity sends, save/reload & ZERO double-counting", async () => {
+  const storage = makeMemoryStorage();
+  const sent = [];
+  const ctrl = createBreachStatsController({
+    storage,
+    collectorUrl: "https://staging.example.test/exec",
+    flushIntervalMs: 60000,
+    fetchImpl: async (url, init) => { sent.push(JSON.parse(init.body)); return { ok: true, status: 200 }; },
+  });
+  ctrl.setConsent("accepted");
+
+  // 1) Immediate run-start submission
+  await ctrl.onNewRunStarted();
+  assert.equal(sent.length, 1);
+  assert.equal(sent[0].kind, "gameplay_delta");
+  assert.equal(sent[0].game, "breach");
+  assert.deepEqual(sent[0].delta, { runs_started: 1 });
+
+  // 2) Active play batch #1: 10 shards (100 SIGS), Drill Lv2 (80 SIGS), 45 tiles dug, depth L1
+  for (let i = 0; i < 10; i++) ctrl.recordStepEvent(EVENT.FRAGMENT_COLLECTED, 0, 0, TILE.DATA_SHARD);
+  ctrl.recordStepEvent(EVENT.SCAN_PULSE, 0, 0, 0);
+  const st1 = makeStateView({ maxDepth: 8, drillLv: 2, tilesDug: 45, expeditions: 2, totalMoves: 60 });
+  const f1 = await ctrl.flushDeltaNow(st1, { playTimeSec: 120 });
+  assert.equal(f1.submitted, true);
+  assert.equal(sent.length, 2);
+  assert.equal(sent[1].delta.shards_recovered, 10);
+  assert.equal(sent[1].delta.sigs_earned, 100);
+  assert.equal(sent[1].delta.sigs_spent, 80);
+  assert.equal(sent[1].delta.upg_drill_buys, 1);
+  assert.equal(sent[1].delta.tiles_dug, 45);
+
+  // 3) Inactivity flush -> ZERO network requests!
+  const fIdle = await ctrl.flushDeltaNow(st1, { playTimeSec: 120 });
+  assert.equal(fIdle.submitted, false);
+  assert.equal(fIdle.reason, "no_new_activity");
+  assert.equal(sent.length, 2);
+
+  // 4) Simulate save & browser reload mid-run
+  const saved = ctrl.getSerializableCounters();
+  ctrl.dispose();
+  const ctrlReloaded = createBreachStatsController({
+    storage,
+    collectorUrl: "https://staging.example.test/exec",
+    flushIntervalMs: 60000,
+    fetchImpl: async (url, init) => { sent.push(JSON.parse(init.body)); return { ok: true, status: 200 }; },
+  });
+  ctrlReloaded.restoreFromSave(saved);
+
+  // 5) Active play batch #2: +5 shards (50), +4 ciphers (100), Battery Lv2 (70), +50 tiles, depth L2
+  for (let i = 0; i < 5; i++) ctrlReloaded.recordStepEvent(EVENT.FRAGMENT_COLLECTED, 0, 0, TILE.DATA_SHARD);
+  for (let i = 0; i < 4; i++) ctrlReloaded.recordStepEvent(EVENT.FRAGMENT_COLLECTED, 0, 0, TILE.CIPHER_NODE);
+  const st2 = makeStateView({ maxDepth: 16, drillLv: 2, batteryLv: 2, tilesDug: 95, expeditions: 4, totalMoves: 140 });
+  const f2 = await ctrlReloaded.flushDeltaNow(st2, { playTimeSec: 240 });
+  assert.equal(f2.submitted, true);
+  assert.equal(sent.length, 3);
+  assert.equal(sent[2].delta.shards_recovered, 5);
+  assert.equal(sent[2].delta.ciphers_recovered, 4);
+  assert.equal(sent[2].delta.sigs_earned, 150);
+  assert.equal(sent[2].delta.sigs_spent, 70);
+  assert.equal(sent[2].delta.depth_l2, 1);
+  assert.equal(sent[2].delta.depth_l1, undefined, "Already-flushed depth_l1 must NOT be re-sent!");
+
+  // 6) Terminal outcome flush (deadlock) after +10 tiles & +20 moves
+  const st3 = makeStateView({ maxDepth: 16, drillLv: 2, batteryLv: 2, tilesDug: 105, expeditions: 5, totalMoves: 160 });
+  const fEnd = await ctrlReloaded.submitTerminalOutcome("deadlock", st3, { playTimeSec: 300 });
+  assert.equal(fEnd.submitted, true);
+  assert.equal(sent.length, 4);
+  ctrlReloaded.dispose();
+
+  // 7) Sum ALL emitted deltas across the entire run -> EXACT equality with true run totals (ZERO double-counting!)
+  const summed = {};
+  for (const pkt of sent) {
+    for (const [k, v] of Object.entries(pkt.delta)) {
+      summed[k] = (summed[k] || 0) + v;
+    }
+  }
+  assert.equal(summed.runs_started, 1);
+  assert.equal(summed.runs_submitted, 1);
+  assert.equal(summed.outcome_deadlock, 1);
+  assert.equal(summed.shards_recovered, 15);
+  assert.equal(summed.ciphers_recovered, 4);
+  assert.equal(summed.sigs_earned, 250);
+  assert.equal(summed.sigs_spent, 150);
+  assert.equal(summed.upg_drill_buys, 1);
+  assert.equal(summed.upg_battery_buys, 1);
+  assert.equal(summed.depth_l1, 1);
+  assert.equal(summed.depth_l2, 1);
+  assert.equal(summed.tiles_dug, 105);
+  assert.equal(summed.total_moves, 160);
+});
+
+await test("BS-11: UTC week rollover mid-run, Code.gs gameplay_delta validation & Channel 09 live readiness gate fix", () => {
+  const gas = createAppsScriptSandbox("2026-12-13T23:55:00Z"); // Sunday night Week 2026-12-07
+  assert.equal(gas.post({ kind: "gameplay_delta", game: "breach", delta: { runs_started: 1 } }).ok, true);
+  assert.equal(
+    gas.post({
+      kind: "gameplay_delta",
+      game: "breach",
+      delta: { depth_l1: 1, shards_recovered: 8, sigs_earned: 80, tiles_dug: 32, total_moves: 40 },
+    }).ok,
+    true
+  );
+
+  // Reject manipulated gameplay_delta payloads
+  assert.equal(gas.post({ kind: "gameplay_delta", game: "emergence", delta: { runs_started: 1 } }).ok, false);
+  assert.equal(gas.post({ kind: "gameplay_delta", game: "breach", delta: {} }).ok, false);
+  assert.equal(gas.post({ kind: "gameplay_delta", game: "breach", delta: { shards_recovered: 5, sigs_earned: 999 } }).ok, false);
+  assert.equal(gas.post({ kind: "gameplay_delta", game: "breach", delta: { outcome_standard: 1 } }).ok, false);
+  assert.equal(gas.post({ kind: "gameplay_delta", game: "breach", delta: { runs_started: 1, runs_submitted: 1, outcome_standard: 1 } }).ok, false);
+  assert.equal(gas.post({ kind: "gameplay_delta", game: "breach", delta: { upg_drill_buys: 1, upg_total_buys: 1, sigs_spent: 0 } }).ok, false);
+
+  // Check ?view=live during active run BEFORE any run completes (runs_submitted === 0!)
+  const liveMidRun = gas.get({ view: "live" });
+  assert.equal(liveMidRun.ok, true);
+  assert.equal(liveMidRun.breach_live.runs_started, 1);
+  assert.equal(liveMidRun.breach_live.runs_submitted, 0);
+  assert.equal(liveMidRun.breach_live.totals.tiles_dug, 32);
+
+  // Channel 09 readiness gate fix: live activity unlocks 6 live-meaningful detail views IMMEDIATELY even when runs_submitted === 0!
+  const ledgerApi = loadLedgerApi();
+  const mergedMid = ledgerApi.mergeLiveSnapshot(createEmptyLedger({ smallCountThreshold: 1 }), liveMidRun);
+  const sumMid = ledgerApi.summarizeLedger(mergedMid.ledger);
+  assert.equal(sumMid.breachGameplay.hasLiveActivity, true);
+  const viewsMid = ledgerApi.buildChannelDetailViews("breach", sumMid, { state: "ready" }, null);
+  assert.deepEqual(
+    Array.from(viewsMid, (v) => v.id),
+    ["overview", "breach_depth", "breach_economy", "breach_recovery", "breach_upgrades", "breach_hazards", "breach_performance"]
+  );
+  assert.ok(viewsMid[1].contextLine.includes("LIVE CURRENT WK"), "Live views must clearly label LIVE CURRENT WK");
+
+  // Cross UTC Monday midnight (Week 2026-12-14) and complete the run
+  gas.setNow("2026-12-14T00:05:00Z");
+  assert.equal(
+    gas.post({
+      kind: "gameplay_delta",
+      game: "breach",
+      delta: { runs_submitted: 1, outcome_deadlock: 1, tiles_dug: 12, total_moves: 18 },
+    }).ok,
+    true
+  );
+  const liveAfterRollover = gas.get({ view: "live" });
+  assert.equal(liveAfterRollover.week_start, "2026-12-14");
+  assert.equal(liveAfterRollover.breach_live.runs_submitted, 1);
+  assert.equal(liveAfterRollover.breach_live.totals.tiles_dug, 12);
+
+  // Once 1 run resolves in live week, breach_outcomes also unlocks!
+  const mergedAfter = ledgerApi.mergeLiveSnapshot(createEmptyLedger({ smallCountThreshold: 1 }), liveAfterRollover);
+  const sumAfter = ledgerApi.summarizeLedger(mergedAfter.ledger);
+  const viewsAfter = ledgerApi.buildChannelDetailViews("breach", sumAfter, { state: "ready" }, null);
+  assert.ok(viewsAfter.some((v) => v.id === "breach_outcomes"), "breach_outcomes should unlock at >=1 resolved run");
+  assert.equal(viewsAfter.some((v) => v.id === "breach_history"), false, "breach_history stays gated at >=2 published weeks");
 });
 
 console.log(`\n=== Breach Stats Staging Suite: ${passed} passed, ${failed} failed ===\n`);

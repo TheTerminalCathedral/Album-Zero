@@ -39,6 +39,11 @@ var MAX_PROPERTY_BYTES = 8000;
 var PREFIX_WBUF = "wbuf_";
 var PREFIX_BBUF = "bbuf_";
 var PREFIX_BATCH = "batch_";
+// Explicit live privacy policy switch (Stage 3N Part E):
+// When true, `?view=live` exposes current-week aggregate Breach counters (`breach_live.totals`)
+// to power real-time Channel 09 observation. Requires explicit HUMAN sign-off for PROD due to
+// low-volume live differencing trade-off when a single player is active.
+var LIVE_BREACH_EXACT_TOTALS_ENABLED = true;
 var SECRET_PROP_KEY = "EXPORT_SECRET";
 var KEY_HOURS_BUF = "tbuf_hours";
 var KEY_DAYS_BUF = "tbuf_days";
@@ -95,6 +100,7 @@ function isAllowedMetric_(code) {
  */
 var BREACH_METRIC_BOUNDS = (function () {
   var m = Object.create(null);
+  m.runs_started = 1;
   m.runs_submitted = 1;
   m.outcome_standard = 1;
   m.outcome_anomalous = 1;
@@ -235,6 +241,66 @@ function validateBreachRunSummary_(summary) {
     if (g("upg_all_core_max") !== 1 || !hasFinalModule) {
       return { ok: false, error: "anomalous_outcome_requires_full_engineering" };
     }
+  }
+
+  return { ok: true, clean: clean };
+}
+
+function validateBreachDelta_(delta) {
+  if (!delta || typeof delta !== "object" || Array.isArray(delta)) {
+    return { ok: false, error: "invalid_breach_delta" };
+  }
+  var keys = Object.keys(delta);
+  if (keys.length === 0) {
+    return { ok: false, error: "empty_delta" };
+  }
+  var clean = Object.create(null);
+  var hasPositive = false;
+  for (var i = 0; i < keys.length; i++) {
+    var k = keys[i];
+    if (!isAllowedBreachMetric_(k)) {
+      return { ok: false, error: "unknown_breach_metric" };
+    }
+    var v = delta[k];
+    if (typeof v !== "number" || !isFinite(v) || Math.floor(v) !== v || v < 0 || v > BREACH_METRIC_BOUNDS[k]) {
+      return { ok: false, error: "breach_metric_out_of_bounds" };
+    }
+    if (v > 0) hasPositive = true;
+    clean[k] = v;
+  }
+  if (!hasPositive) {
+    return { ok: false, error: "empty_delta" };
+  }
+
+  function g(name) {
+    return HAS_OWN.call(clean, name) ? clean[name] : 0;
+  }
+
+  var outcomeSum = g("outcome_standard") + g("outcome_anomalous") + g("outcome_deadlock") + g("outcome_abandoned");
+  if (g("runs_submitted") === 1) {
+    if (outcomeSum !== 1) return { ok: false, error: "outcomes_must_be_mutually_exclusive" };
+  } else if (outcomeSum !== 0) {
+    return { ok: false, error: "outcome_requires_runs_submitted" };
+  }
+  if (g("runs_started") === 1 && (g("outcome_standard") === 1 || g("outcome_anomalous") === 1)) {
+    return { ok: false, error: "impossible_instant_completion" };
+  }
+
+  var expectedEarned = g("shards_recovered") * 10 + g("ciphers_recovered") * 25 + g("cores_recovered") * 60;
+  if (g("sigs_earned") !== expectedEarned) {
+    return { ok: false, error: "sigs_earned_conservation_mismatch" };
+  }
+
+  var coreBuys = g("upg_drill_buys") + g("upg_battery_buys") + g("upg_scanner_buys") + g("upg_cargo_buys");
+  var totalBuys = g("upg_total_buys");
+  if (totalBuys < coreBuys || totalBuys > coreBuys + 1) {
+    return { ok: false, error: "upgrade_buy_count_mismatch" };
+  }
+  if (totalBuys === 0 && g("sigs_spent") > 0) {
+    return { ok: false, error: "sigs_spent_without_upgrade_buy" };
+  }
+  if (totalBuys > 0 && g("sigs_spent") === 0) {
+    return { ok: false, error: "upgrade_buy_without_sigs_spent" };
   }
 
   return { ok: true, clean: clean };
@@ -411,22 +477,40 @@ function buildLiveSnapshotPayload_() {
       else interest[code] = val;
     }
   }
-  // Privacy anti-differencing: live snapshot exposes ONLY broad safe Breach overview counters
-  // (never detailed 35-metric gameplay distributions, which publish only in >=5-run weekly archives).
+  // Live Breach aggregate snapshot (controlled by explicit LIVE_BREACH_EXACT_TOTALS_ENABLED policy)
   var rawBreach = props.getProperty(PREFIX_BBUF + weekStartUtc);
-  var breachLive = { runs_submitted: 0, runs_resolved: 0 };
+  var breachLive = {
+    runs_started: 0,
+    runs_submitted: 0,
+    runs_resolved: 0,
+    exact_totals_enabled: Boolean(LIVE_BREACH_EXACT_TOTALS_ENABLED)
+  };
+  if (LIVE_BREACH_EXACT_TOTALS_ENABLED) {
+    breachLive.totals = {};
+  }
   if (rawBreach) {
     try {
       var bCounts = sanitizeBreachCountMap_(JSON.parse(rawBreach));
+      var rStart = HAS_OWN.call(bCounts, "runs_started") ? bCounts.runs_started : 0;
       var rSub = HAS_OWN.call(bCounts, "runs_submitted") ? bCounts.runs_submitted : 0;
       var rRes =
         (HAS_OWN.call(bCounts, "outcome_standard") ? bCounts.outcome_standard : 0) +
         (HAS_OWN.call(bCounts, "outcome_anomalous") ? bCounts.outcome_anomalous : 0) +
         (HAS_OWN.call(bCounts, "outcome_deadlock") ? bCounts.outcome_deadlock : 0) +
         (HAS_OWN.call(bCounts, "outcome_abandoned") ? bCounts.outcome_abandoned : 0);
-      breachLive = { runs_submitted: rSub, runs_resolved: rRes };
+      breachLive.runs_started = rStart;
+      breachLive.runs_submitted = rSub;
+      breachLive.runs_resolved = rRes;
+      if (LIVE_BREACH_EXACT_TOTALS_ENABLED) {
+        var bKeys = Object.keys(bCounts);
+        for (var bi = 0; bi < bKeys.length; bi++) {
+          if (bCounts[bKeys[bi]] > 0) {
+            breachLive.totals[bKeys[bi]] = bCounts[bKeys[bi]];
+          }
+        }
+      }
     } catch (bErr) {
-      breachLive = { runs_submitted: 0, runs_resolved: 0 };
+      // keep zeroed breachLive on malformed buffer
     }
   }
   return {
@@ -530,7 +614,15 @@ function doPost(e) {
     return handleControlRequest_(parsed);
   }
 
-  // Optional Cathedral Breach terminal run summary (strict keys ["kind", "summary"])
+  // Extensible live gameplay delta submission (Stage 3N Part E: strict keys ["kind", "game", "delta"])
+  if (HAS_OWN.call(parsed, "kind") && parsed.kind === "gameplay_delta") {
+    if (rawBody.length > MAX_BREACH_PAYLOAD_BYTES) {
+      return jsonResponse_({ ok: false, error: "payload_too_large" });
+    }
+    return handleGameplayDeltaPost_(parsed);
+  }
+
+  // Legacy Cathedral Breach terminal run summary (strict keys ["kind", "summary"], backwards-compatible)
   if (HAS_OWN.call(parsed, "kind") && parsed.kind === "breach_summary") {
     if (rawBody.length > MAX_BREACH_PAYLOAD_BYTES) {
       return jsonResponse_({ ok: false, error: "payload_too_large" });
@@ -609,17 +701,7 @@ function doPost(e) {
  * Strictly validates exact keys ["kind", "summary"], 35-metric allowlist, WASM-derived bounds,
  * and mathematical conservation rules before incrementing weekly aggregate `bbuf_<Monday-YYYY-MM-DD>`.
  */
-function handleBreachSummaryPost_(parsed) {
-  var topKeys = Object.keys(parsed);
-  if (topKeys.length !== 2 || topKeys.indexOf("kind") === -1 || topKeys.indexOf("summary") === -1) {
-    return jsonResponse_({ ok: false, error: "unexpected_fields" });
-  }
-  var check = validateBreachRunSummary_(parsed.summary);
-  if (!check.ok) {
-    return jsonResponse_({ ok: false, error: check.error });
-  }
-  var cleanSummary = check.clean;
-
+function commitBreachCleanMapLocked_(cleanMap) {
   var lock = LockService.getScriptLock();
   if (!lock.tryLock(LOCK_TIMEOUT_MS)) {
     return jsonResponse_({ ok: false, error: "busy" });
@@ -649,10 +731,10 @@ function handleBreachSummaryPost_(parsed) {
       }
     }
 
-    var sKeys = Object.keys(cleanSummary);
+    var sKeys = Object.keys(cleanMap);
     for (var i = 0; i < sKeys.length; i++) {
       var code = sKeys[i];
-      var delta = cleanSummary[code];
+      var delta = cleanMap[code];
       if (delta <= 0) continue;
       var cur = HAS_OWN.call(weekBreach, code) ? Number(weekBreach[code]) : 0;
       if (cur + delta > MAX_WEEKLY_BREACH_METRIC_COUNT) {
@@ -671,6 +753,40 @@ function handleBreachSummaryPost_(parsed) {
   } finally {
     lock.releaseLock();
   }
+}
+
+/**
+ * Handles extensible live gameplay deltas (`kind: "gameplay_delta"`, `game: "breach"`).
+ * Designed so future games (e.g. EMERGENCE) can register a game schema without rewriting transport.
+ */
+function handleGameplayDeltaPost_(parsed) {
+  var topKeys = Object.keys(parsed);
+  if (topKeys.length !== 3 || topKeys.indexOf("kind") === -1 || topKeys.indexOf("game") === -1 || topKeys.indexOf("delta") === -1) {
+    return jsonResponse_({ ok: false, error: "unexpected_fields" });
+  }
+  if (parsed.game !== "breach") {
+    return jsonResponse_({ ok: false, error: "unsupported_game" });
+  }
+  var check = validateBreachDelta_(parsed.delta);
+  if (!check.ok) {
+    return jsonResponse_({ ok: false, error: check.error });
+  }
+  return commitBreachCleanMapLocked_(check.clean);
+}
+
+/**
+ * Handles legacy anonymous Cathedral Breach terminal run summaries (backwards-compatible).
+ */
+function handleBreachSummaryPost_(parsed) {
+  var topKeys = Object.keys(parsed);
+  if (topKeys.length !== 2 || topKeys.indexOf("kind") === -1 || topKeys.indexOf("summary") === -1) {
+    return jsonResponse_({ ok: false, error: "unexpected_fields" });
+  }
+  var check = validateBreachRunSummary_(parsed.summary);
+  if (!check.ok) {
+    return jsonResponse_({ ok: false, error: check.error });
+  }
+  return commitBreachCleanMapLocked_(check.clean);
 }
 
 /**

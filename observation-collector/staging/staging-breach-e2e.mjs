@@ -179,6 +179,67 @@ async function run() {
     return;
   }
 
+  if (phase === "live-deltas") {
+    // Stage 3N Part E: Live incremental gameplay deltas + end-to-end latency measurement + invalid delta rejection
+    const tStart0 = performance.now();
+    const rStart = await postJson(STAGING_URL, { kind: "gameplay_delta", game: "breach", delta: { runs_started: 1 } });
+    assert.equal(rStart.body.ok, true, "Expected runs_started accepted: " + JSON.stringify(rStart.body));
+    const liveAfterStart = await getJson(STAGING_URL + "?view=live");
+    const latencyStartMs = Math.round(performance.now() - tStart0);
+    assert.equal(liveAfterStart.body.ok, true);
+    assert.ok(liveAfterStart.body.breach_live.runs_started >= 1, "Expected runs_started reflected in ?view=live");
+    assert.equal(liveAfterStart.body.breach_live.exact_totals_enabled, true);
+
+    const tInc0 = performance.now();
+    const rInc1 = await postJson(STAGING_URL, {
+      kind: "gameplay_delta",
+      game: "breach",
+      delta: { depth_l1: 1, shards_recovered: 10, sigs_earned: 100, upg_drill_buys: 1, upg_total_buys: 1, sigs_spent: 80, tiles_dug: 45, total_moves: 60 },
+    });
+    assert.equal(rInc1.body.ok, true, "Expected incremental delta #1 accepted: " + JSON.stringify(rInc1.body));
+    const liveAfterInc1 = await getJson(STAGING_URL + "?view=live");
+    const latencyIncMs = Math.round(performance.now() - tInc0);
+    assert.ok(liveAfterInc1.body.breach_live.totals.tiles_dug >= 45);
+    assert.ok(liveAfterInc1.body.breach_live.totals.sigs_earned >= 100);
+
+    const tTerm0 = performance.now();
+    const rTerm = await postJson(STAGING_URL, {
+      kind: "gameplay_delta",
+      game: "breach",
+      delta: { runs_submitted: 1, outcome_deadlock: 1, tiles_dug: 15, total_moves: 25 },
+    });
+    assert.equal(rTerm.body.ok, true, "Expected terminal delta accepted: " + JSON.stringify(rTerm.body));
+    const liveAfterTerm = await getJson(STAGING_URL + "?view=live");
+    const latencyTermMs = Math.round(performance.now() - tTerm0);
+    assert.ok(liveAfterTerm.body.breach_live.runs_submitted >= 1);
+
+    // Manipulated delta rejections on real staging Apps Script
+    const badDeltas = [
+      { kind: "gameplay_delta", game: "emergence", delta: { runs_started: 1 } },
+      { kind: "gameplay_delta", game: "breach", delta: {} },
+      { kind: "gameplay_delta", game: "breach", delta: { shards_recovered: 5, sigs_earned: 999 } },
+      { kind: "gameplay_delta", game: "breach", delta: { outcome_standard: 1 } },
+      { kind: "gameplay_delta", game: "breach", delta: { runs_started: 1, runs_submitted: 1, outcome_standard: 1 } },
+    ];
+    let badRejected = 0;
+    const codes = [];
+    for (const bd of badDeltas) {
+      const rr = await postJson(STAGING_URL, bd);
+      assert.equal(rr.body.ok, false, "Expected bad delta rejected: " + JSON.stringify(rr.body));
+      badRejected += 1;
+      codes.push(rr.body.error);
+    }
+
+    console.log(JSON.stringify({
+      phase,
+      latency_ms: { run_start: latencyStartMs, incremental_delta: latencyIncMs, terminal_delta: latencyTermMs },
+      breach_live: liveAfterTerm.body.breach_live,
+      invalid_deltas_rejected: badRejected,
+      rejection_codes: codes,
+    }));
+    return;
+  }
+
   console.error("Unknown phase:", phase);
   process.exit(1);
 }

@@ -39,6 +39,7 @@ export const BREACH_MIN_WEEKLY_RUNS = 5;
 export const HEARTBEAT_REFRESH_DAYS = 6;
 
 export const BREACH_METRIC_CODES = [
+  "runs_started",
   "runs_submitted", "outcome_standard", "outcome_anomalous", "outcome_deadlock", "outcome_abandoned",
   "depth_l1", "depth_l2", "depth_l3", "depth_gateway",
   "shards_recovered", "ciphers_recovered", "cores_recovered",
@@ -148,9 +149,11 @@ export function validateBatch(batch) {
  */
 export function publishBreachWeek(breachCounts) {
   if (!breachCounts || typeof breachCounts !== "object") return null;
-  const runs = Number(breachCounts.runs_submitted) || 0;
-  if (runs <= 0) return null;
-  if (runs < BREACH_MIN_WEEKLY_RUNS) {
+  const runsSubmitted = Number(breachCounts.runs_submitted) || 0;
+  const runsStarted = Number(breachCounts.runs_started) || 0;
+  const sampleRuns = Math.max(runsSubmitted, runsStarted);
+  if (sampleRuns <= 0) return null;
+  if (sampleRuns < BREACH_MIN_WEEKLY_RUNS) {
     return { runs_submitted: `<${BREACH_MIN_WEEKLY_RUNS}` };
   }
   const out = {};

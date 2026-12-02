@@ -383,14 +383,24 @@
         : null;
       if (view.id === "breach") {
         var bEntry = (summary.breachSignals && summary.breachSignals[0]) || { exactSum: 0, suppressedWeeks: 0 };
-        var bgSum = (summary.breachGameplay && summary.breachGameplay.totals) ? summary.breachGameplay.totals : {};
+        var bgObj = summary.breachGameplay || {};
+        var bgSum = bgObj.totals || {};
+        var bStart = Number(bgSum.runs_started) || 0;
         var bSub = Number(bgSum.runs_submitted) || 0;
         var bRes = (Number(bgSum.outcome_standard) || 0) + (Number(bgSum.outcome_anomalous) || 0) + (Number(bgSum.outcome_deadlock) || 0);
+        var bTiles = Number(bgSum.tiles_dug) || 0;
+        var bLive = Boolean(bgObj.hasLiveActivity);
         detailLines.push("LAUNCH CLICKS : " + formatCompactRowValue(bEntry));
-        if (bSub > 0) {
+        if (bSub > 0 && bLive) {
+          detailLines.push("STARTED : " + bStart + " · END : " + bSub);
+          detailLines.push("RESOLVED : " + bRes + " · TILES : " + bTiles);
+        } else if (bSub > 0) {
           detailLines.push("SUBMITTED RUNS : " + bSub);
           detailLines.push("RESOLVED RUNS : " + bRes);
-        } else if (summary.breachGameplay && summary.breachGameplay.suppressedWeeks > 0) {
+        } else if (bStart > 0 || bLive) {
+          detailLines.push("RUNS STARTED : " + bStart);
+          detailLines.push("TILES DUG (WK) : " + bTiles);
+        } else if (bgObj.suppressedWeeks > 0) {
           detailLines.push("SUBMITTED RUNS : <5 (WEEKLY)");
           detailLines.push("OPT-IN · NOT UNIQUE PLAYERS");
         } else {
