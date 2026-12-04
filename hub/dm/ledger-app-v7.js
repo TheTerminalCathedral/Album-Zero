@@ -554,7 +554,13 @@
     var seed = isEntrance ? resolveEntranceGlimpseSeed() : generateFreshTransientSeed();
     lastGlimpseSeed = seed;
 
-    var glimpseBaked = Baker.bakeTrueCathedralGlimpse(baseRes, budget, dims.mode, seed);
+    var glimpseBaked = Baker.bakeTrueCathedralGlimpse(
+      baseRes,
+      budget,
+      dims.mode,
+      seed,
+      isEntrance ? { paletteMode: "album_one" } : null
+    );
 
     lastBaked = glimpseBaked;
     currentLayout = glimpseBaked.layout;

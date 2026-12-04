@@ -232,28 +232,74 @@
 
   function createCrtEmergenceStartupState(capacity, spreadRadius, seed) {
     var rand = createPrng(seed || 0xC470E517);
-    var spread = Math.max(0.10, Math.min(0.45, Number(spreadRadius) || 0.22));
     var pos = new Float32Array(capacity * 2), vel = new Float32Array(capacity * 2), col = new Float32Array(capacity * 3);
+    // Controlled Digital Matter release from the exact bright center point left by the CRT collapse:
+    // Every particle begins on a razor-tight focal shell (rad >= 0.0055, strictly zero center pile-up)
+    // and bursts radially outward in Album One warm cathedral gold / amber-brass + deep electric royal blue,
+    // with a minimal crisp white-gold core flash bridging the CRT collapse point.
     for (var i = 0; i < capacity; i++) {
-      var u = rand(), v = rand(), x, y, vx, vy, r, g, b;
-      if (i % 100 < 30) {
-        var t = (u - 0.5) * 2.0, sign = t >= 0 ? 1 : -1;
-        x = 0.5 + sign * (0.035 + Math.abs(t) * spread * 1.4);
-        y = 0.5 + (v - 0.5) * 0.05;
-        vx = sign * (0.28 + rand() * 0.36); vy = (v - 0.5) * 0.55;
-        r = 0.62 + rand() * 0.28; g = 0.80 + rand() * 0.16; b = 0.92 + rand() * 0.08;
+      var u = rand(), v = rand(), a = u * Math.PI * 2;
+      var band = i % 100;
+      var rad, radialSpeed, swirlSpeed, r, g, b;
+
+      if (band < 12) {
+        // Minimal white-gold pinpoint flash right at the CRT collapse perimeter
+        rad = 0.0055 + v * 0.0055;
+        radialSpeed = 0.85 + rand() * 0.65;
+        swirlSpeed = (rand() - 0.5) * 0.14;
+        var wMix = rand();
+        r = 0.96 + wMix * 0.04;
+        g = 0.89 + wMix * 0.09;
+        b = 0.72 + wMix * 0.22;
+      } else if (band < 56) {
+        // Warm cathedral gold / amber / burnished brass radial filaments
+        rad = 0.0060 + Math.pow(v, 1.5) * 0.016;
+        radialSpeed = 1.55 + rand() * 1.15;
+        swirlSpeed = 0.14 + rand() * 0.18;
+        var gMix = rand();
+        if (gMix < 0.55) {
+          // Warm cathedral gold
+          r = 0.90 + rand() * 0.08;
+          g = 0.69 + rand() * 0.12;
+          b = 0.26 + rand() * 0.14;
+        } else {
+          // Deep amber / burnished brass
+          r = 0.80 + rand() * 0.10;
+          g = 0.48 + rand() * 0.12;
+          b = 0.13 + rand() * 0.10;
+        }
       } else {
-        var a = u * Math.PI * 2, rad = 0.045 + Math.sqrt(v) * spread;
-        x = 0.5 + Math.cos(a) * rad; y = 0.5 + Math.sin(a) * rad;
-        var os = 0.26 + rand() * 0.42, ts = 0.18 + rand() * 0.26;
-        vx = Math.cos(a) * os - Math.sin(a) * ts; vy = Math.sin(a) * os + Math.cos(a) * ts;
-        var band = i % 3;
-        r = band === 0 ? 0.84 : (band === 1 ? 0.54 : 0.82);
-        g = band === 0 ? 0.66 : (band === 1 ? 0.76 : 0.48);
-        b = band === 0 ? 0.40 : (band === 1 ? 0.88 : 0.24);
+        // Deep electric / royal blue sacred-machine counter-wave
+        rad = 0.0065 + Math.pow(v, 1.35) * 0.018;
+        radialSpeed = 1.15 + rand() * 0.95;
+        swirlSpeed = -(0.12 + rand() * 0.16);
+        var bMix = rand();
+        if (bMix < 0.60) {
+          // Deep royal / electric blue
+          r = 0.12 + rand() * 0.12;
+          g = 0.34 + rand() * 0.18;
+          b = 0.86 + rand() * 0.14;
+        } else {
+          // Luminous electric sapphire highlight
+          r = 0.28 + rand() * 0.16;
+          g = 0.56 + rand() * 0.18;
+          b = 0.94 + rand() * 0.06;
+        }
       }
-      pos[i * 2] = Math.max(0.02, Math.min(0.98, x)); pos[i * 2 + 1] = Math.max(0.02, Math.min(0.98, y));
-      vel[i * 2] = vx; vel[i * 2 + 1] = vy; col[i * 3] = r; col[i * 3 + 1] = g; col[i * 3 + 2] = b;
+
+      var cosA = Math.cos(a), sinA = Math.sin(a);
+      var x = 0.5 + cosA * rad;
+      var y = 0.5 + sinA * rad;
+      var vx = cosA * radialSpeed - sinA * swirlSpeed;
+      var vy = sinA * radialSpeed + cosA * swirlSpeed;
+
+      pos[i * 2] = Math.max(0.02, Math.min(0.98, x));
+      pos[i * 2 + 1] = Math.max(0.02, Math.min(0.98, y));
+      vel[i * 2] = vx;
+      vel[i * 2 + 1] = vy;
+      col[i * 3] = r;
+      col[i * 3 + 1] = g;
+      col[i * 3 + 2] = b;
     }
     return { pos: pos, vel: vel, col: col };
   }
@@ -832,21 +878,43 @@
    * A monumental, symmetrical, higher-order sacred-machine structure rendered in the exact
    * same cell-owned RGB Digital Matter language before simplifying into the human Ledger astrolabe.
    */
-  function bakeTrueCathedralGlimpse(baseResolution, maxParticles, geometryMode, seed) {
+  function bakeTrueCathedralGlimpse(baseResolution, maxParticles, geometryMode, seed, options) {
     var t0 = typeof performance !== "undefined" ? performance.now() : Date.now();
     var Geo = getGeo();
     var P = Geo.PALETTE;
     var mode = geometryMode || "desktop";
+    var opts = options || {};
+    var useAlbumOne = opts.paletteMode === "album_one";
     var g = generateCathedralGrammar(seed);
 
-    // Resolve coherent Terminal Cathedral palette harmony (always Gold + Concord + Steel + Ember)
-    var theme = g.paletteTheme === "sovereign_gold"
-      ? { primary: P.goldBright, secondary: P.concordBright, rib: P.gold, accent: P.emberBright, trace: P.steelLight }
-      : g.paletteTheme === "ember_sanctuary"
-      ? { primary: P.emberBright, secondary: P.goldBright, rib: P.concord, accent: P.concordBright, trace: P.steelLight }
-      : g.paletteTheme === "astral_concord"
-      ? { primary: P.concordBright, secondary: P.concord, rib: P.goldDim, accent: P.goldBright, trace: P.steelLight }
-      : { primary: P.concordBright, secondary: P.goldBright, rib: P.gold, accent: P.emberBright, trace: P.steelLight };
+    // Entrance-only Album One Cathedral Gate palette (warm cathedral gold / amber / brass +
+    // deep electric / royal blue on pure obsidian void, minimal white highlights).
+    // Channel transitions and settled Ledger UI keep the established Geo.PALETTE unchanged.
+    var A1 = {
+      goldBright: "#F5CA68",
+      goldWarm: "#E0A43B",
+      amberBrass: "#C67C24",
+      royalBlue: "#2563EB",
+      electricBlue: "#3B82F6",
+      cobaltDeep: "#1D4ED8",
+      sapphireGlow: "#60A5FA"
+    };
+
+    var theme = useAlbumOne
+      ? (g.paletteTheme === "sovereign_gold"
+          ? { primary: A1.goldBright, secondary: A1.electricBlue, rib: A1.amberBrass, accent: A1.sapphireGlow, trace: A1.cobaltDeep, spireRib: A1.royalBlue, spireHi: A1.goldBright }
+          : g.paletteTheme === "ember_sanctuary"
+          ? { primary: A1.goldWarm, secondary: A1.royalBlue, rib: A1.amberBrass, accent: A1.goldBright, trace: A1.electricBlue, spireRib: A1.amberBrass, spireHi: A1.goldBright }
+          : g.paletteTheme === "astral_concord"
+          ? { primary: A1.electricBlue, secondary: A1.goldBright, rib: A1.cobaltDeep, accent: A1.goldWarm, trace: A1.sapphireGlow, spireRib: A1.royalBlue, spireHi: A1.sapphireGlow }
+          : { primary: A1.goldBright, secondary: A1.royalBlue, rib: A1.goldWarm, accent: A1.electricBlue, trace: A1.cobaltDeep, spireRib: A1.royalBlue, spireHi: A1.goldBright })
+      : (g.paletteTheme === "sovereign_gold"
+          ? { primary: P.goldBright, secondary: P.concordBright, rib: P.gold, accent: P.emberBright, trace: P.steelLight, spireRib: P.concord, spireHi: "#FFFFFF" }
+          : g.paletteTheme === "ember_sanctuary"
+          ? { primary: P.emberBright, secondary: P.goldBright, rib: P.concord, accent: P.concordBright, trace: P.steelLight, spireRib: P.concord, spireHi: "#FFFFFF" }
+          : g.paletteTheme === "astral_concord"
+          ? { primary: P.concordBright, secondary: P.concord, rib: P.goldDim, accent: P.goldBright, trace: P.steelLight, spireRib: P.concord, spireHi: "#FFFFFF" }
+          : { primary: P.concordBright, secondary: P.goldBright, rib: P.gold, accent: P.emberBright, trace: P.steelLight, spireRib: P.concord, spireHi: "#FFFFFF" });
 
     var baseRes = Math.max(512, Math.min(1024, Math.round(baseResolution || 768)));
     var w = (baseRes & ~1) || 768;
@@ -877,12 +945,12 @@
       drawPixelLine(ctx, x0, y0, x1, y1, hiThick, hiCol, false);
     }
 
-    // 1. Monumental Concord Light-Spire Axis Architecture (crisp bright beams, zero muddy fills)
-    drawLuminousRib(ctx, cx, h * 0.012, cx, cy - rCore - 4 * sc, med, fine, P.concord, "#FFFFFF");
-    drawLuminousRib(ctx, cx, cy + rCore + 4 * sc, cx, h * 0.988, med, fine, P.concord, "#FFFFFF");
+    // 1. Monumental Cathedral Light-Spire Axis Architecture (crisp bright beams, zero muddy fills)
+    drawLuminousRib(ctx, cx, h * 0.012, cx, cy - rCore - 4 * sc, med, fine, theme.spireRib, theme.spireHi);
+    drawLuminousRib(ctx, cx, cy + rCore + 4 * sc, cx, h * 0.988, med, fine, theme.spireRib, theme.spireHi);
     if (g.axisStyle === "orthogonal_cross" || g.axisStyle === "compass_octant") {
-      drawLuminousRib(ctx, w * 0.012, cy, cx - rCore - 4 * sc, cy, med, fine, P.concord, P.concordBright);
-      drawLuminousRib(ctx, cx + rCore + 4 * sc, cy, w * 0.988, cy, med, fine, P.concord, P.concordBright);
+      drawLuminousRib(ctx, w * 0.012, cy, cx - rCore - 4 * sc, cy, med, fine, theme.spireRib, theme.secondary);
+      drawLuminousRib(ctx, cx + rCore + 4 * sc, cy, w * 0.988, cy, med, fine, theme.spireRib, theme.secondary);
     }
     if (g.axisStyle === "compass_octant") {
       for (var d4 = 0; d4 < 4; d4++) {
@@ -892,9 +960,12 @@
       }
     }
 
+    var hiSpec = useAlbumOne ? A1.goldBright : "#FFFFFF";
+    var hiBlue = useAlbumOne ? A1.sapphireGlow : P.concord;
+
     // 2. Layered Concentric Sovereign Rings (double-contoured high-contrast luminous crowns)
     drawPixelArc(ctx, cx, cy, rHalo, 0, Math.PI * 2, heavy, theme.secondary, 0);
-    drawPixelArc(ctx, cx, cy, rHalo - 5 * sc, 0, Math.PI * 2, fine, "#FFFFFF", 6);
+    drawPixelArc(ctx, cx, cy, rHalo - 5 * sc, 0, Math.PI * 2, fine, hiSpec, 6);
     drawPixelArc(ctx, cx, cy, rOuter, 0, Math.PI * 2, heavy, theme.primary, 0);
     drawPixelArc(ctx, cx, cy, rOuter - 5 * sc, 0, Math.PI * 2, fine, theme.rib, 0);
     drawPixelArc(ctx, cx, cy, rMid, 0, Math.PI * 2, med, theme.secondary, 0);
@@ -916,7 +987,7 @@
         cx + Math.cos(ta) * (rHalo - 2 * sc), cy + Math.sin(ta) * (rHalo - 2 * sc),
         cx + Math.cos(ta) * (rHalo - 2 * sc - tLen), cy + Math.sin(ta) * (rHalo - 2 * sc - tLen),
         isMajor ? med : fine,
-        isMajor ? "#FFFFFF" : (isHalf ? theme.secondary : theme.trace),
+        isMajor ? hiSpec : (isHalf ? theme.secondary : theme.trace),
         false
       );
     }
@@ -934,7 +1005,7 @@
           ctx,
           cx + Math.cos(sa0) * rMid, cy + Math.sin(sa0) * rMid,
           cx + Math.cos(sb1) * rMid, cy + Math.sin(sb1) * rMid,
-          fine, (sv % 2 === 0) ? theme.rib : P.concord, true
+          fine, (sv % 2 === 0) ? theme.rib : hiBlue, true
         );
       }
     }
@@ -945,7 +1016,7 @@
     for (var pl = 0; pl < polyLayers; pl++) {
       var pOff = ph + (pl % 2 === 1 ? (Math.PI / polySides) : 0);
       var rPoly = pl === 0 ? rMid : (pl === 1 ? (rMid - 12 * sc) : rInner);
-      var pCol = pl === 0 ? theme.secondary : (pl === 1 ? "#FFFFFF" : theme.accent);
+      var pCol = pl === 0 ? theme.secondary : (pl === 1 ? hiSpec : theme.accent);
       for (var pv = 0; pv < polySides; pv++) {
         var pa0 = pOff + (pv / polySides) * Math.PI * 2;
         var pa1 = pOff + ((pv + 1) / polySides) * Math.PI * 2;
@@ -969,21 +1040,21 @@
         cx + Math.cos(ba) * (rCore + 4 * sc), cy + Math.sin(ba) * (rCore + 4 * sc),
         cx + Math.cos(ba) * (isAlt ? rHalo : rOuter), cy + Math.sin(ba) * (isAlt ? rHalo : rOuter),
         isAlt ? med : fine, fine,
-        isAlt ? theme.trace : P.gold,
+        isAlt ? theme.trace : theme.rib,
         isAlt ? theme.primary : theme.secondary
       );
 
       if (g.archStyle === "pointed_gothic") {
         var aL = ba - bayStep * 0.42, aR = ba + bayStep * 0.42;
         var tipX = cx + Math.cos(ba) * rOuter, tipY = cy + Math.sin(ba) * rOuter;
-        drawLuminousRib(ctx, cx + Math.cos(aL) * rInner, cy + Math.sin(aL) * rInner, tipX, tipY, med, fine, theme.rib, "#FFFFFF");
-        drawLuminousRib(ctx, cx + Math.cos(aR) * rInner, cy + Math.sin(aR) * rInner, tipX, tipY, med, fine, theme.rib, "#FFFFFF");
+        drawLuminousRib(ctx, cx + Math.cos(aL) * rInner, cy + Math.sin(aL) * rInner, tipX, tipY, med, fine, theme.rib, hiSpec);
+        drawLuminousRib(ctx, cx + Math.cos(aR) * rInner, cy + Math.sin(aR) * rInner, tipX, tipY, med, fine, theme.rib, hiSpec);
       } else if (g.archStyle === "rose_petals") {
         var petalCx = cx + Math.cos(ba) * ((rInner + rMid) * 0.52);
         var petalCy = cy + Math.sin(ba) * ((rInner + rMid) * 0.52);
         var petalR = Math.max(14 * sc, rMid * Math.sin(bayStep * 0.46));
         drawPixelArc(ctx, petalCx, petalCy, petalR, ba - Math.PI * 0.65, ba + Math.PI * 0.65, med, isAlt ? theme.primary : theme.secondary, 0);
-        drawPixelArc(ctx, petalCx, petalCy, Math.max(6 * sc, petalR - 5 * sc), ba - Math.PI * 0.55, ba + Math.PI * 0.55, fine, "#FFFFFF", 0);
+        drawPixelArc(ctx, petalCx, petalCy, Math.max(6 * sc, petalR - 5 * sc), ba - Math.PI * 0.55, ba + Math.PI * 0.55, fine, hiSpec, 0);
       } else if (g.archStyle === "buttress_truss") {
         var bNext = ba + bayStep;
         drawLuminousRib(ctx, cx + Math.cos(ba) * rInner, cy + Math.sin(ba) * rInner,
