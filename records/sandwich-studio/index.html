@@ -111,34 +111,38 @@
               <div class="session-row"><dt>Platform:</dt><dd>Windows 11 (local application)</dd></div>
               <div class="session-row"><dt>Licence:</dt><dd>Apache License 2.0</dd></div>
             </dl>
-            <p class="record-lede">Sandwich Studio brings story development, scriptwriting, visual development, page planning, generation, repair, lettering and editorial review together in a single human-directed creative production environment.</p>
-            <p>It is not merely an image generator, a comic page generator, or a speech bubble editor. Rather than scattering a comic across disconnected prompts and temporary chat histories, Sandwich Studio keeps your entire project in a local folder outside the application so your work outlives every AI conversation.</p>
-            <p>Each comic project defines its own characters, world, genre and visual style. The Studio provides the structured environment and recommended methods; your own documents, direction and decisions remain in charge.</p>
+            <p class="record-lede">I started Sandwich Studio because I wanted to make my own comic books.</p>
+            <p>Generating individual images with AI was one thing. Getting characters to look consistent, keeping the same visual style across scenes, and making changes without starting over turned out to be a much bigger challenge. I wanted something closer to a proper comic creation workspace. So I started building one.</p>
+            <p>What began as a personal creative need has grown into a complete AI-assisted comic creation studio. It is not merely an image generator, a page generator, or a speech bubble editor. Rather than scattering a comic across disconnected prompts and temporary chat histories, Sandwich Studio keeps your entire project in a local folder outside the application so your work outlives every AI conversation. Each comic defines its own characters, world, genre and visual style, while your own direction and decisions remain in charge.</p>
 
             <h2>The creative production workflow</h2>
-            <p>Sandwich Studio supports the full comic creation process through integrated, human-directed stages:</p>
+            <p>Sandwich Studio supports the full comic creation process through eight connected, human-directed stages:</p>
             <ul>
-              <li><strong>01 · Story Development:</strong> working ideas and notes, story-at-a-glance views, structured scenes, versioned creative canon for characters, locations and systems, and structured Layer 1 handoff packages for AI-assisted creative exploration across new chat sessions.</li>
-              <li><strong>02 · Scriptwriting:</strong> appointed manuscript and script documents, scene structure, dialogue, and comic-specific page direction packs that carry scene context directly into page production.</li>
-              <li><strong>03 · Visual Development:</strong> a master visual reference library for characters and environments, continuity references extracted directly from panels of earlier pages with provenance, and configurable panel border style catalogs.</li>
-              <li><strong>04 · Page Planning and Layout:</strong> book-wide page maps, page insertion and renumbering epochs, panel scaling and border composition, and speaker-target and protected-region proposals mapped to page artwork.</li>
-              <li><strong>05 · Page Generation:</strong> controlled, preflight-checked AI artwork and panel-border work orders bound to your appointed scripts and master references, paired with full lettering editing (balloons, line breaks, deterministic placement and multi-balloon batch updates).</li>
-              <li><strong>06 · Page Repair and Refinement:</strong> targeted panel and region repairs (including drawing from earlier artwork or run attempts without rebuilding completed work), undoable draft revisions, page timelines, named checkpoints and verified backup and restore.</li>
-              <li><strong>07 · Editorial Review:</strong> canon status checks, finding review workflows, cross-page lettering consistency advice, a book-wide Production state overview, and a built-in Reader to inspect the comic in reading order.</li>
-              <li><strong>08 · Human Creative Direction:</strong> every document appointment, work order authorization, numbering change, repair acceptance and final page approval requires an explicit human decision.</li>
+              <li><strong>01 · Story Development:</strong> capture working ideas and notes, view your story at a glance, structure scenes, maintain living creative canon for characters, locations and world rules, and carry story context cleanly into new AI brainstorming sessions without losing continuity.</li>
+              <li><strong>02 · Scriptwriting:</strong> write and organize manuscripts, scenes and dialogue inside the studio, connecting each script directly to page direction so story intent flows smoothly into visual production.</li>
+              <li><strong>03 · Visual Development:</strong> build a master visual reference library for characters and environments, pull continuity references directly from earlier comic panels to keep appearances consistent, and define reusable panel border styles.</li>
+              <li><strong>04 · Page Planning and Layout:</strong> map out the whole book, insert or reorder pages cleanly as the story evolves, plan panel proportions and borders, and prepare clear layout guidance for artwork and lettering.</li>
+              <li><strong>05 · Page Generation:</strong> direct AI-assisted page artwork and panel borders through structured, controlled creative tasks grounded in your scripts and visual references, paired with full lettering tools for speech balloons, line breaks and multi-balloon adjustments.</li>
+              <li><strong>06 · Page Repair and Refinement:</strong> fix individual panels or regions without rebuilding pages you are already happy with, revisit earlier page versions and draft revisions, set named checkpoints, and protect your comic with verified backup and restore.</li>
+              <li><strong>07 · Editorial Review:</strong> check story and character continuity, review open notes and findings, keep lettering consistent across pages, track overall book production progress, and read the finished pages in sequence with the built-in Reader.</li>
+              <li><strong>08 · Human Creative Direction:</strong> every major creative step, from approving scripts and directing AI tasks to accepting repairs and signing off on finished pages, stays under explicit human control.</li>
             </ul>
 
+            <h2>Engineering and systems design</h2>
+            <p>Beyond comic creation, Sandwich Studio is a practical exercise in local software architecture and human-AI systems design. Turning a complex multi-stage creative workflow into a reliable desktop workspace requires persistent project state outside temporary chat sessions, clear versioning and recoverability, explicit governance around what an AI assistant is authorized to change, and iterative quality assurance.</p>
+            <p>In that sense, Sandwich Studio reflects a systems-thinking approach: human engineering direction defines the architecture, boundaries and verification standards, while AI-assisted implementation helps build and refine the software.</p>
+
             <h2>AI-Madpakken: the foundation in action</h2>
-            <p>Sandwich Studio is a practical demonstration of <a href="../ai-madpakken/">AI-Madpakken and the Human Sandwich Model</a> across two complementary dimensions:</p>
+            <p>Sandwich Studio is a practical demonstration of <a href="../ai-madpakken/">AI-Madpakken and the Human Sandwich Model</a> across two complementary dimensions. As Dan put it when starting the project: "I wanted to see how far I could take the idea of using AI agents to build software, then use an AI agent to help operate the software itself. It's been a much more interesting engineering problem than I originally expected."</p>
             <ul>
               <li><strong>How Sandwich Studio is developed:</strong> structured, human-led AI collaboration applied to software engineering, architecture, verification and iterative reliability work.</li>
-              <li><strong>How Sandwich Studio is used:</strong> structured, human-led AI collaboration applied to comic creation. A planning AI helps explore ideas, a local coding agent (such as OpenAI Codex, connected per comic with explicit authorization) handles technical and production work orders, and the human creator remains the artistic authority for direction, judgment and final approval.</li>
+              <li><strong>How Sandwich Studio is used:</strong> structured, human-led AI collaboration applied to comic creation. A planning AI helps explore ideas, a local coding assistant connected per comic with explicit authorization helps carry out supported technical and production tasks, and the human creator remains the artistic authority for direction, judgment and final approval.</li>
             </ul>
             <p>AI assists across exploration, writing, visual production, repair and review, without claiming autonomous comic creation or asking the human creator to surrender artistic control.</p>
 
-            <h2>Current development status and scope</h2>
-            <p>Sandwich Studio is an open-source local Windows 11 public beta under active development on GitHub. Its automated regression, upgrade and rollback suites are verified on Windows 11 x64 using simulated users and a deterministic Codex stand-in, while live real-user and real-Codex testing of the newest end-to-end production workflows is ongoing.</p>
-            <p>Current beta limits documented on GitHub include a single standard US comic book page format (with configurable formats planned for a future beta) and book-wide page map ordering. Because development moves faster on GitHub than on this website, GitHub is always the authoritative source for current releases, changelogs, installation prompts and technical documentation.</p>
+            <h2>Current development status</h2>
+            <p>Sandwich Studio is an open-source public beta for Windows 11, actively developed in the open on GitHub. While automated testing verifies core studio workflows, real-world testing across different setups and creative projects is ongoing and beta limitations still apply.</p>
+            <p>Because Sandwich Studio evolves much faster on GitHub than on this website, GitHub is always the authoritative source for current releases, system requirements, supported capabilities, known limitations and technical documentation.</p>
 
             <h2>Explore Sandwich Studio</h2>
             <p>Browse the source code, follow current releases, read the documentation, or share bug reports and feature suggestions on GitHub.</p>
