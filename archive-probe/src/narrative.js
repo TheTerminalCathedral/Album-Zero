@@ -142,3 +142,20 @@ export const ENDING_TRANSCRIPT = [
   { cls: "term-ok", text: "APPROVED ACCESS PROCEDURES REMAIN UNCHANGED:\n\n  AI-MADPAKKEN\n  ALBUM ZERO\n  ALBUM ONE" },
   { cls: "term-deny", text: "SECURITY REPORT: ACCEPTED.\nOPERATOR: REJECTED.\n\nTHANK YOU FOR YOUR ASSISTANCE.\nSESSION TERMINATED." },
 ];
+
+// Retained Registrar archival classification incidentally intercepted on the first
+// eligible Layer 3 Sanctum CORE_FRAGMENT recovery in the current running session.
+// Represents pre-existing Cathedral archival material; never identifies or addresses the operator.
+export const LAYER3_REGISTRAR_INTERCEPT =
+  "[INTERCEPT // REGISTRAR] EXTERNAL INTERVAL: EXCEPTIONALLY LONG. RECURRENCE: ESTABLISHED.";
+
+export function isEligibleLayer3CoreIntercept(
+  { eventCode, preTile, eventY, alreadyShown },
+  { EVENT_FRAGMENT_COLLECTED, TILE_CORE_FRAGMENT, getLayerForY }
+) {
+  if (alreadyShown) return false;
+  if (eventCode !== EVENT_FRAGMENT_COLLECTED) return false;
+  if (preTile !== TILE_CORE_FRAGMENT) return false;
+  const layer = typeof getLayerForY === "function" ? getLayerForY(eventY) : null;
+  return Boolean(layer && layer.id === 3);
+}

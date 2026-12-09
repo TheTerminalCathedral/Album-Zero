@@ -340,6 +340,26 @@
       ? Ledger.buildChannelDetailViews(view.id, summary, status)
       : [{ id: "overview", kind: "default", title: "OVERVIEW" }];
 
+    // Static fictional Keeper archival fragment appended additively to CH-08 (HOW THIS WORKS).
+    // Preserves all existing methodology & coverage views; completely independent of real statistics or consent.
+    if (view.id === "docs") {
+      detailViews = detailViews.slice();
+      detailViews.push({
+        id: "keeper_fragment",
+        kind: "detail",
+        isFictionalArchive: true,
+        title: "KEEPER // FRAGMENT",
+        primary: "RETAINED",
+        contextLine: "ARCHIVE FRAGMENT",
+        badgeOverride: "FICTIONAL ARCHIVE RECORD",
+        detailLines: [
+          "EXTERNAL INPUT: SPARSE",
+          "INTERNAL HISTORY: EXTENSIVE",
+          "CONTINUITY RETAINED"
+        ]
+      });
+    }
+
     var badge = "OFFLINE";
     if (status) {
       if (status.state === "loading") badge = "LOADING LEDGER";
@@ -389,7 +409,7 @@
         shortTitle: activeDetail.title || view.shortTitle,
         primary: formatCompactPrimary(activeDetail.primary),
         contextLine: posTag + " · " + (activeDetail.contextLine || activeDetail.title),
-        sub: badge,
+        sub: activeDetail.badgeOverride || badge,
         detailLines: activeDetail.detailLines || [],
         bars: [],
         timeline: activeDetail.chartType === "bars_vertical" ? { scale: activeDetail.id, points: activeDetail.points || [] } : null,

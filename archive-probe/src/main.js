@@ -26,8 +26,10 @@ import {
   BOOT_READY_LINES,
   DEFAULT_MILESTONES,
   ENDING_TRANSCRIPT,
+  LAYER3_REGISTRAR_INTERCEPT,
   evaluateNextMilestone,
   getAlertBadgeForMilestones,
+  isEligibleLayer3CoreIntercept,
 } from "./narrative.js";
 import { evaluateProgressionDeadlock, formatHumanErrorCrashText } from "./deadlock.js";
 import { createBreachStatsController } from "./breach-stats.js";
@@ -88,6 +90,7 @@ class BreachToolApp {
     this.hasExistingSave = false;
     this.justEjected = false;
     this.justCrashed = false;
+    this.layer3InterceptShown = false; // Volatile session-only flag (never persisted or tracked)
 
     this.heldDir = null;
     this.repeatTimer = 0;
@@ -485,6 +488,7 @@ class BreachToolApp {
     this.hasExistingSave = false;
     this.justEjected = false;
     this.justCrashed = false;
+    this.layer3InterceptShown = false; // Volatile session-only flag (never persisted or tracked)
     this._closeAllModals();
     this._setLog("[RESET] LOCAL MEMORY WIPED. READY FOR NEW INTRUSION SESSION.");
     if (enterGame || this.screen === "game") {
@@ -828,6 +832,15 @@ class BreachToolApp {
   // =========================================================================
   doMove(dir) {
     if (this.screen !== "game" || this.paused || this.activeModal || !this.wasmReady) return;
+    const prePx = this.wasm.get_state(STATE.PX);
+    const prePy = this.wasm.get_state(STATE.PY);
+    const targetX = prePx + (dir === DIR.RIGHT ? 1 : dir === DIR.LEFT ? -1 : 0);
+    const targetY = prePy + (dir === DIR.DOWN ? 1 : dir === DIR.UP ? -1 : 0);
+    const tileView = new Uint8Array(this.memory.buffer, MEM_TILES_OFFSET, GRID_W * 46);
+    const preTile = (targetX >= 0 && targetX < GRID_W && targetY >= 0 && targetY < 46)
+      ? tileView[targetY * GRID_W + targetX]
+      : 0;
+
     const ev = this.wasm.step_move(dir);
     const arg = this.wasm.get_state(STATE.EVENT_ARG);
     const ex = this.wasm.get_state(STATE.EVENT_X);
@@ -847,7 +860,7 @@ class BreachToolApp {
         this.renderer.triggerShake(2.2, 0.09);
         this.renderer.spawnParticles(ex, ey, "#9bb5a3", 10, 85);
         break;
-      case EVENT.FRAGMENT_COLLECTED:
+      case EVENT.FRAGMENT_COLLECTED: {
         if (this.breachStats) {
           const fragTile = arg >= 60 ? TILE.CORE_FRAGMENT : (arg >= 25 ? TILE.CIPHER_NODE : TILE.DATA_SHARD);
           this.breachStats.recordStepEvent(ev, arg, 0, fragTile);
@@ -856,8 +869,21 @@ class BreachToolApp {
         this.renderer.triggerShake(2.5, 0.1);
         this.renderer.spawnParticles(ex, ey, arg >= 60 ? "#6ce8ff" : "#e8b85c", 14, 100);
         this.renderer.spawnPopup(ex, ey, `+${arg} SIGS`, arg >= 60 ? "#6ce8ff" : "#f0c265");
-        this._setLog(`[EXPLOIT BUFFER] RECOVERED +${arg} SIGS. RETURN TO LOCAL NODE TO ANALYZE.`);
+        const baseRecoveryLog = `[EXPLOIT BUFFER] RECOVERED +${arg} SIGS. RETURN TO LOCAL NODE TO ANALYZE.`;
+        const exactTile = (targetX === ex && targetY === ey) ? preTile : 0;
+        if (
+          isEligibleLayer3CoreIntercept(
+            { eventCode: ev, preTile: exactTile, eventY: ey, alreadyShown: this.layer3InterceptShown },
+            { EVENT_FRAGMENT_COLLECTED: EVENT.FRAGMENT_COLLECTED, TILE_CORE_FRAGMENT: TILE.CORE_FRAGMENT, getLayerForY }
+          )
+        ) {
+          this.layer3InterceptShown = true;
+          this._setLog(`${baseRecoveryLog} · ${LAYER3_REGISTRAR_INTERCEPT}`);
+        } else {
+          this._setLog(baseRecoveryLog);
+        }
         break;
+      }
       case EVENT.RELAY_COLLECTED:
         if (this.breachStats) this.breachStats.recordStepEvent(ev, arg, 0, 0);
         this.audio.playRelay();

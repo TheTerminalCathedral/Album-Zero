@@ -1051,8 +1051,9 @@
         currentSummary = nextSummary;
         if (fp !== lastDataFingerprint) {
           lastDataFingerprint = fp;
+          var onStaticArchive = currentView === 7 && lastBaked && lastBaked.info && lastBaked.info.activeDetail && lastBaked.info.activeDetail.isFictionalArchive;
           if (isTextFallbackOpen) renderTextFallbackContent();
-          else if (!isGlimpseActive) bakeAndRender(currentView, false, 0.5, 0.5, { quietInPlace: true });
+          else if (!isGlimpseActive && !onStaticArchive) bakeAndRender(currentView, false, 0.5, 0.5, { quietInPlace: true });
         }
         return true;
       })
